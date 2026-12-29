@@ -128,6 +128,12 @@ El campo `rol` sigue diciendo el rol en la sede principal, porque las versiones 
 aplicación anteriores a la 2.0 solo leen ese campo. Un documento sin `sedeId` es de `bdm`
 (`sedeDelDocumento`). Con una sola sede nadie elige nada (`elegirSede`).
 
+**Las funciones (2.0.15).** Las reglas no protegen lo que hacen las Cloud Functions, que usan el
+SDK de administración. Toda función autoriza con `sujetoEnSede` —el rol en la sede de lo que
+toca, no `token.rol`— y comprueba que el objeto sea de esa sede. Lo que vale para la cuenta entera
+exige coordinar todas las sedes de la persona. Se prueba llamando a las funciones contra el
+emulador (`permisosPorSede.emulador.test.ts`).
+
 ## 2.0.6: catálogo único de facultades (decisión del 08/11/2026)
 
 Hasta la 2.0.5 cada sede escribía sus propias facultades: «Ingeniería en Sistemas» se creaba

@@ -659,6 +659,13 @@ export const retirarDispositivo = onCall(OPCIONES_LLAMABLE, async (peticion) => 
     throw new HttpsError('invalid-argument', 'Aparato no válido.');
   }
 
+  // 2.0.15: solo de gente de su sede. Para quien no lo es se responde lo
+  // mismo que si no existiera.
+  const persona = await db.collection(RUTAS.usuarios).doc(datos.uid).get();
+  if (!persona.exists || rolDelPerfilEnSede(persona.data() ?? {}, sujeto.sedeId) === null) {
+    throw new HttpsError('not-found', 'Ese usuario no existe.');
+  }
+
   const ref = db
     .collection(RUTAS.usuarios)
     .doc(datos.uid)

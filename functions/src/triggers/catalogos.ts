@@ -16,7 +16,7 @@ import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/
 import { logger } from 'firebase-functions/v2';
 import type { QuerySnapshot } from 'firebase-admin/firestore';
 
-import { sedeDeLaPeticion } from '../application/sedeDeLaPeticion';
+import { rolDeLaSedePrincipal, sedeDeLaPeticion } from '../application/sedeDeLaPeticion';
 import { exigirPermiso } from '../domain/autorizacion';
 import { crearAsiento } from '../domain/bitacora';
 import { decidirGuardado, type ElementoCatalogo } from '../domain/catalogo';
@@ -91,7 +91,7 @@ function exigirAdminGeneral(peticion: CallableRequest): { uid: string; correo: s
     throw new HttpsError('unauthenticated', 'Hay que iniciar sesión.');
   }
   const token = peticion.auth.token;
-  const rol: Rol = (ROLES as readonly string[]).includes(token.rol as string) ? (token.rol as Rol) : 'CATEDRATICO';
+  const rol = rolDeLaSedePrincipal(token);
   if (token.activo !== true || token.adminGeneral !== true) {
     throw new HttpsError('permission-denied', 'Solo un superadministrador puede hacer esto.');
   }
@@ -238,7 +238,7 @@ export const ofrecerFacultad = onCall(OPCIONES_LLAMABLE, async (peticion) => {
         throw new HttpsError('invalid-argument', 'La sede no es válida.');
       }
       sedeId = datos.sedeId;
-      rol = (ROLES as readonly string[]).includes(token.rol as string) ? (token.rol as Rol) : 'CATEDRATICO';
+      rol = rolDeLaSedePrincipal(token);
     } else {
       ({ sedeId, rol } = sedeDeLaPeticion(token, datos.sedeId));
       exigirPermiso({ uid: peticion.auth.uid, rol, activo: token.activo === true }, 'ADMINISTRAR_CATALOGOS');
@@ -431,9 +431,7 @@ export const cambiarAdminGeneral = onCall(OPCIONES_LLAMABLE, async (peticion) =>
     if (token.activo !== true) {
       throw new HttpsError('permission-denied', 'Su cuenta no está activa.');
     }
-    const rolGlobal: Rol = (ROLES as readonly string[]).includes(token.rol as string)
-      ? (token.rol as Rol)
-      : 'CATEDRATICO';
+    const rolGlobal = rolDeLaSedePrincipal(token);
     const actor = { uid: peticion.auth.uid, correo: (token.email as string | undefined) ?? '', rol: rolGlobal };
     const perfil = await perfilOError(datos.uid);
     if (typeof datos.valor !== 'boolean') {

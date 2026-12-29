@@ -335,6 +335,12 @@ void main() {
       expect(dosRoles.rolEn('villa-nueva'), Rol.coordinador);
       expect(dosRoles.enSede('villa-nueva').rol, Rol.coordinador);
       expect(dosRoles.enSede('villa-nueva').sedes, dosRoles.sedes);
+      // De una sede ajena, `rolEn` da el de siempre; `coordina` no se confunde.
+      expect(dosRoles.coordina('villa-nueva'), isTrue);
+      expect(dosRoles.coordina('bdm'), isFalse);
+      expect(dosRoles.coordina('ajena'), isFalse);
+      expect(usuarioDePrueba(rol: Rol.coordinador).coordina('bdm'), isTrue);
+      expect(usuarioDePrueba(rol: Rol.coordinador).coordina('otra'), isFalse);
       // Un token de antes de la 2.0, sin sedes: el rol de siempre.
       expect(usuarioDePrueba(rol: Rol.auditor).rolEn('bdm'), Rol.auditor);
     });

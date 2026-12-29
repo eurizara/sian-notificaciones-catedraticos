@@ -59,6 +59,18 @@ Future<RepositorioAdminFalso> _montar(
       _persona('carla', 'Carla Catedrática', 'CATEDRATICO'),
       _persona('dina', 'Dina Administradora', 'ADMINISTRADORA'),
       _persona(
+        'fede',
+        'Fede en Dos Sedes',
+        'CATEDRATICO',
+        membresias: <String, Object?>{
+          for (final String s in <String>['bdm', 'otra'])
+            s: <String, Object?>{
+              'rol': 'CATEDRATICO',
+              'facultades': <Object?>[],
+            },
+        },
+      ),
+      _persona(
         'eva',
         'Eva de Otra Sede',
         'CATEDRATICO',
@@ -225,6 +237,34 @@ void main() {
         await tester.tap(find.text('Yo Mismo'));
         await tester.pumpAndSettle();
         expect(find.text(Textos.usuarioSedes), findsNothing);
+      },
+    );
+
+    testWidgets(
+      '2.0.15 · la cuenta de quien también está en otra sede no se toca, y se dice por qué',
+      (WidgetTester tester) async {
+        await _montar(tester, superadministrador: false);
+        await tester.tap(find.text('Fede en Dos Sedes'));
+        await tester.pumpAndSettle();
+        final SwitchListTile cuenta = tester.widget(
+          find.widgetWithText(SwitchListTile, Textos.cuentaActiva),
+        );
+        expect(cuenta.onChanged, isNull);
+        expect(find.text(Textos.cuentaTambienEnOtraSede), findsNWidgets(2));
+        await tester.tap(find.text('Fede en Dos Sedes'));
+        await tester.pumpAndSettle();
+
+        // La de alguien que solo está en su sede, sí.
+        await tester.tap(find.text('Carla Catedrática'));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<SwitchListTile>(
+                find.widgetWithText(SwitchListTile, Textos.cuentaActiva),
+              )
+              .onChanged,
+          isNotNull,
+        );
       },
     );
   });

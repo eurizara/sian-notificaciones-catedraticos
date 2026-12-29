@@ -74,12 +74,14 @@ export function crearInvitacion(entrada: EntradaInvitacion): Invitacion {
 }
 
 /** Qué hacer con un correo que llega en una carga. */
-export type DestinoCarga = 'CREAR' | 'ACTUALIZAR' | 'NO_TOCAR';
+export type DestinoCarga = 'CREAR' | 'ACTUALIZAR' | 'NO_TOCAR' | 'DE_OTRA_SEDE';
 
 /** Lo que la lista blanca ya sabía de ese correo. */
 export interface EstadoEnLista {
   readonly existe: boolean;
   readonly consumida: boolean;
+  /** Es de una sede distinta de la de quien invita (2.0.15). */
+  readonly deOtraSede?: boolean;
 }
 
 /**
@@ -112,7 +114,12 @@ export function decidirCarga(actual: EstadoEnLista): DestinoCarga {
   if (!actual.existe) {
     return 'CREAR';
   }
-  return actual.consumida ? 'NO_TOCAR' : 'ACTUALIZAR';
+  if (actual.consumida) {
+    return 'NO_TOCAR';
+  }
+  // 2.0.15: una pendiente de otra sede no se pisa. Reescribirla se la quitaba
+  // a esa sede y le cambiaba el rol sin que nadie de allí se enterara.
+  return actual.deOtraSede === true ? 'DE_OTRA_SEDE' : 'ACTUALIZAR';
 }
 
 /** Resultado de interpretar una línea del CSV de carga masiva. */

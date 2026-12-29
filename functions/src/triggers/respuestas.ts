@@ -26,6 +26,7 @@
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions/v2';
 
+import { rolDeLaSedePrincipal } from '../application/sedeDeLaPeticion';
 import { crearAsiento } from '../domain/bitacora';
 import { ErrorAutorizacion, ErrorDominio } from '../domain/errores';
 import {
@@ -39,7 +40,6 @@ import {
   vistaPrevia,
 } from '../domain/respuesta';
 import { sedeDelDocumento } from '../domain/sede';
-import type { Rol } from '../domain/tipos';
 import { FieldValue, OPCIONES_LLAMABLE, RUTAS, Timestamp, db } from '../infrastructure/firebase';
 import { escribirAsiento, nombreDe } from '../infrastructure/repositorios';
 import { avisarAPersona } from './envio';
@@ -85,7 +85,7 @@ export const responderAviso = onCall(OPCIONES_LLAMABLE, async (peticion) => {
 
   const uid = peticion.auth.uid;
   const correo = (peticion.auth.token.email as string | undefined) ?? '';
-  const rol = (peticion.auth.token.rol as Rol | undefined) ?? 'CATEDRATICO';
+  const rol = rolDeLaSedePrincipal(peticion.auth.token);
   const datos = peticion.data as {
     mensajeId?: string;
     texto?: string;

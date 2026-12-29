@@ -5,6 +5,7 @@
 /// custom claims antes de tocar nada (RN-01).
 library;
 
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -336,10 +337,13 @@ class _Invitaciones extends ConsumerWidget {
         actualizadas: r.actualizadas,
         yaEntraron: r.yaEntraron.length,
         rechazadas: r.rechazadas.length,
+        deOtraSede: r.deOtraSede.length,
       );
 
       final bool hayDetalle =
-          r.rechazadas.isNotEmpty || r.yaEntraron.isNotEmpty;
+          r.rechazadas.isNotEmpty ||
+          r.yaEntraron.isNotEmpty ||
+          r.deOtraSede.isNotEmpty;
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -355,6 +359,8 @@ class _Invitaciones extends ConsumerWidget {
                       title: Text(
                         r.rechazadas.isNotEmpty
                             ? Textos.tituloLineasRechazadas
+                            : r.deOtraSede.isNotEmpty
+                            ? Textos.tituloSinTocar
                             : Textos.tituloYaEntraron,
                       ),
                       content: SizedBox(
@@ -398,6 +404,25 @@ class _Invitaciones extends ConsumerWidget {
                                   title: Text(correo),
                                 ),
                             ],
+                            // 2.0.15: invitados por otra sede.
+                            if (r.deOtraSede.isNotEmpty) ...<Widget>[
+                              Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Text(
+                                  Textos.explicacionDeOtraSede,
+                                  style: Theme.of(c).textTheme.bodySmall,
+                                ),
+                              ),
+                              for (final String correo in r.deOtraSede)
+                                ListTile(
+                                  dense: true,
+                                  leading: const Icon(
+                                    Icons.location_city_outlined,
+                                    size: 20,
+                                  ),
+                                  title: Text(correo),
+                                ),
+                            ],
                           ],
                         ),
                       ),
@@ -416,7 +441,7 @@ class _Invitaciones extends ConsumerWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('${Textos.errorOperacion} $e')));
+        ).showSnackBar(SnackBar(content: Text(_motivo(e))));
       }
     }
   }
@@ -524,6 +549,18 @@ class _FilaUsuario extends ConsumerWidget {
     // sedes») solo muestra sus sedes: su rol y facultades de aquí no existen.
     final bool adminGeneral =
         sesion is SesionActiva && sesion.usuario.adminGeneral;
+    // 2.0.15: desactivar la cuenta y las autorizaciones valen en todas sus
+    // sedes. Quien no las coordina todas lo ve, con el porqué, y no lo toca;
+    // el servidor lo exige igual (`motivoParaNoTocarLaCuenta`).
+    final String? cuentaAjena = adminGeneral || sesion is! SesionActiva
+        ? null
+        : usuario.adminGeneral
+        ? Textos.cuentaDeSuperadministrador
+        : usuario.sedesConRol.keys.any(
+            (String s) => !sesion.usuario.coordina(s),
+          )
+        ? Textos.cuentaTambienEnOtraSede
+        : null;
     final bool deEstaSede = usuario.perteneceA(sede);
     final List<ElementoCatalogo> sedes = adminGeneral
         ? (ref.watch(sedesProvider).value ?? const <ElementoCatalogo>[])
@@ -623,9 +660,9 @@ class _FilaUsuario extends ConsumerWidget {
           if (rol == 'ADMINISTRADORA') ...<Widget>[
             SwitchListTile(
               title: const Text(Textos.autorizacionUrgentes),
-              subtitle: const Text(Textos.autorizacionUrgentesAyuda),
+              subtitle: Text(cuentaAjena ?? Textos.autorizacionUrgentesAyuda),
               value: usuario.puedeEmitirUrgentes,
-              onChanged: (bool v) => _ejecutar(
+              onChanged: cuentaAjena != null ? null : (bool v) => _ejecutar(
                 context,
                 () => repo.cambiarAutorizaciones(
                   uid: usuario.uid,
@@ -636,8 +673,9 @@ class _FilaUsuario extends ConsumerWidget {
             ),
             SwitchListTile(
               title: const Text(Textos.autorizacionRecurrentes),
+              subtitle: cuentaAjena == null ? null : Text(cuentaAjena),
               value: usuario.puedeCrearRecurrentes,
-              onChanged: (bool v) => _ejecutar(
+              onChanged: cuentaAjena != null ? null : (bool v) => _ejecutar(
                 context,
                 () => repo.cambiarAutorizaciones(
                   uid: usuario.uid,
@@ -655,9 +693,9 @@ class _FilaUsuario extends ConsumerWidget {
           // confirmación de lectura, que la firmaría la cuenta equivocada.
           SwitchListTile(
             title: const Text(Textos.etiquetaRecibeAvisos),
-            subtitle: const Text(Textos.detalleRecibeAvisos),
+            subtitle: Text(cuentaAjena ?? Textos.detalleRecibeAvisos),
             value: usuario.recibeAvisos,
-            onChanged: (bool v) => _ejecutar(
+            onChanged: cuentaAjena != null ? null : (bool v) => _ejecutar(
               context,
               () =>
                   repo.cambiarAutorizaciones(uid: usuario.uid, recibeAvisos: v),
@@ -693,9 +731,9 @@ class _FilaUsuario extends ConsumerWidget {
           SwitchListTile(
             title: const Text(Textos.cuentaActiva),
             // RN-10: se desactiva, no se borra. El historial queda íntegro.
-            subtitle: const Text(Textos.cuentaActivaAyuda),
+            subtitle: Text(cuentaAjena ?? Textos.cuentaActivaAyuda),
             value: usuario.activo,
-            onChanged: (bool v) => _ejecutar(
+            onChanged: cuentaAjena != null ? null : (bool v) => _ejecutar(
               context,
               () => repo.cambiarEstado(uid: usuario.uid, activo: v),
               v ? Textos.cuentaReactivada : Textos.cuentaDesactivada,
@@ -828,6 +866,12 @@ class _DialogoFacultadesState extends ConsumerState<_DialogoFacultades> {
 
 // ---------------------------------------------------------------------------
 
+/// Lo que dijo el servidor, en sus palabras: ya dice qué hacer. Con `$e`
+/// salía precedido del código interno de Firebase (2.0.15).
+String _motivo(Object e) =>
+    '${Textos.errorOperacion} '
+    '${e is FirebaseFunctionsException ? (e.message ?? e.code) : e}';
+
 Future<void> _ejecutar(
   BuildContext context,
   Future<void> Function() accion,
@@ -844,7 +888,7 @@ Future<void> _ejecutar(
     if (context.mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('${Textos.errorOperacion} $e')));
+      ).showSnackBar(SnackBar(content: Text(_motivo(e))));
     }
   }
 }

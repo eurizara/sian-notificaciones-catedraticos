@@ -479,3 +479,27 @@ export function sedePrincipalDelToken(token: Readonly<Record<string, unknown>>, 
   const ids = Object.keys(sedesDelToken(token, rolGlobal)).sort();
   return ids.includes(SEDE_INICIAL) ? SEDE_INICIAL : (ids[0] ?? SEDE_INICIAL);
 }
+
+/**
+ * Por qué quien coordina no puede tocar la CUENTA de alguien (2.0.15), o
+ * `null` si puede. Desactivarla o darle autorizaciones no es de una sede: vale
+ * en todas las que tenga. Por eso hace falta coordinar todas las suyas, o ser
+ * superadministrador; y a un superadministrador solo lo toca otro.
+ */
+export function motivoParaNoTocarLaCuenta(entrada: {
+  readonly sedesDelActor: SedesDelToken;
+  readonly actorEsSuperadministrador: boolean;
+  readonly objetivo: { readonly rol: Rol; readonly membresias?: unknown; readonly adminGeneral?: boolean };
+}): string | null {
+  const { sedesDelActor, actorEsSuperadministrador, objetivo } = entrada;
+  if (actorEsSuperadministrador) {
+    return null;
+  }
+  if (objetivo.adminGeneral === true) {
+    return 'La cuenta de un superadministrador solo la cambia otro superadministrador.';
+  }
+  const ajenas = Object.keys(membresiasDe(objetivo)).filter((s) => rolEnSede(sedesDelActor, s) !== 'COORDINADOR');
+  return ajenas.length === 0
+    ? null
+    : 'Esa persona también está en otra sede, y esto vale para su cuenta en todas. Pídaselo a un superadministrador.';
+}

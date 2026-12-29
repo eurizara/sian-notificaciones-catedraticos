@@ -775,4 +775,10 @@ describe('2.0-f · las reglas exigen la sede (2.0.14)', () => {
     await assertSucceeds(getDocs(collection(db, 'usuarios')));
     await assertSucceeds(getDocs(query(collection(db, 'bitacora'), where('sedeId', '==', VN))));
   });
+
+  it('2.0.15 · plantillas: las usa quien emite en alguna de sus sedes, aunque no sea la principal', async () => {
+    await assertSucceeds(getDocs(collection(mixto(), 'plantillas')));
+    const catedratico = contexto('uid-de-vn', 'CATEDRATICO', true, { sedes: { [VN]: 'CATEDRATICO' } });
+    await assertFails(getDocs(collection(catedratico, 'plantillas')));
+  });
 });

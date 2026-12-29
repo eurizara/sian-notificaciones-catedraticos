@@ -61,6 +61,12 @@ class UsuarioSesion {
   /// Su rol en una sede (2.0.13). Sin sedes en el token, el de siempre.
   Rol rolEn(String sede) => sedes[sede] ?? rol;
 
+  /// ¿Coordina esa sede? Falso si no es suya (2.0.15): [rolEn] no sirve para
+  /// preguntarlo, porque de una sede ajena devuelve el rol de siempre.
+  bool coordina(String sede) =>
+      (sedes.isEmpty ? <String, Rol>{sedeInicial: rol} : sedes)[sede] ==
+      Rol.coordinador;
+
   /// La misma persona con el rol que tiene en [sede] (2.0.13).
   ///
   /// La aplicación decidía qué mostrar —panel o bandeja, qué secciones— con
