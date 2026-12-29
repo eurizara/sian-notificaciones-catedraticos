@@ -661,6 +661,7 @@ abstract final class Textos {
     required int actualizadas,
     required int yaEntraron,
     required int rechazadas,
+    int deOtraSede = 0,
   }) {
     final List<String> partes = <String>[];
     if (creadas > 0) {
@@ -676,6 +677,12 @@ abstract final class Textos {
         yaEntraron == 1 ? '1 sin tocar porque ya entró' : '$yaEntraron sin tocar porque ya entraron',
       );
     }
+    if (deOtraSede > 0) {
+      partes.add(
+        '$deOtraSede sin tocar porque ${deOtraSede == 1 ? 'tiene' : 'tienen'} '
+        'invitación de otra sede',
+      );
+    }
     if (rechazadas > 0) {
       partes.add(rechazadas == 1 ? '1 rechazada' : '$rechazadas rechazadas');
     }
@@ -685,6 +692,17 @@ abstract final class Textos {
     return '${partes.join(' · ')}.';
   }
 
+  static const String explicacionDeOtraSede =
+      'Estos correos tienen una invitación pendiente de otra sede, así que no '
+      'se tocó. Cuando la persona entre, un superadministrador puede agregarla '
+      'también a esta sede.';
+  static const String tituloSinTocar = 'Correos que no se tocaron';
+
+  /// Lo que vale para la cuenta entera, no para una sede (2.0.15).
+  static const String cuentaTambienEnOtraSede =
+      'También está en otra sede: lo cambia un superadministrador.';
+  static const String cuentaDeSuperadministrador =
+      'Es superadministrador: lo cambia otro superadministrador.';
   static const String tituloYaEntraron = 'Correos que ya habían entrado';
   static const String explicacionYaEntraron =
       'Estas personas ya usaron su invitación, así que no se tocó. Para '

@@ -21,6 +21,7 @@ import { getMessaging } from 'firebase-admin/messaging';
 
 import { enviarPorWebPush } from '../infrastructure/webpush';
 
+import { rolDeLaSedePrincipal } from '../application/sedeDeLaPeticion';
 import { crearAsiento } from '../domain/bitacora';
 import {
   crearDispositivo,
@@ -30,7 +31,6 @@ import {
 } from '../domain/dispositivo';
 import { ErrorDominio, ErrorValidacion } from '../domain/errores';
 import { sedePrincipalDelToken } from '../domain/sede';
-import type { Rol } from '../domain/tipos';
 import { FieldValue, OPCIONES_LLAMABLE, RUTAS, db } from '../infrastructure/firebase';
 import { escribirAsiento } from '../infrastructure/repositorios';
 
@@ -41,7 +41,7 @@ export const registrarDispositivo = onCall(OPCIONES_LLAMABLE, async (peticion) =
 
   const uid = peticion.auth.uid;
   const correo = (peticion.auth.token.email as string | undefined) ?? '';
-  const rol = (peticion.auth.token.rol as Rol | undefined) ?? 'CATEDRATICO';
+  const rol = rolDeLaSedePrincipal(peticion.auth.token);
 
   const datos = peticion.data as {
     instalacionId?: string;

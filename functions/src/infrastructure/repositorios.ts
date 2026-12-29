@@ -7,7 +7,7 @@ import type { AsientoBitacora } from '../domain/bitacora';
 import { decidirCarga, type Invitacion } from '../domain/invitacion';
 import type { Rol } from '../domain/tipos';
 import { DOC_CONFIGURACION, FieldValue, RUTAS, aTimestamp, db } from './firebase';
-import { camposDeSedes, membresiasDe, type Membresias } from '../domain/sede';
+import { camposDeSedes, membresiasDe, sedeDelDocumento, type Membresias } from '../domain/sede';
 
 // ---------------------------------------------------------------------------
 // Bitácora — RF-BIT-01, RF-BIT-02, RF-BIT-03
@@ -72,6 +72,8 @@ export interface ResultadoGuardado {
   readonly actualizadas: readonly string[];
   /** Estaban y ya entraron. **No se tocan**: ver la nota de abajo. */
   readonly yaEntraron: readonly string[];
+  /** Tienen una invitación pendiente de otra sede. **No se tocan** (2.0.15). */
+  readonly deOtraSede: readonly string[];
 }
 
 /**
@@ -112,7 +114,7 @@ export async function guardarInvitaciones(
   invitaciones: readonly Invitacion[],
 ): Promise<ResultadoGuardado> {
   if (invitaciones.length === 0) {
-    return { creadas: [], actualizadas: [], yaEntraron: [] };
+    return { creadas: [], actualizadas: [], yaEntraron: [], deOtraSede: [] };
   }
 
   const referencias = invitaciones.map((i) => db.collection(RUTAS.invitaciones).doc(i.correo));
@@ -121,6 +123,7 @@ export async function guardarInvitaciones(
   const creadas: string[] = [];
   const actualizadas: string[] = [];
   const yaEntraron: string[] = [];
+  const deOtraSede: string[] = [];
   const lote = db.batch();
 
   invitaciones.forEach((i, indice) => {
@@ -134,7 +137,13 @@ export async function guardarInvitaciones(
     const destino = decidirCarga({
       existe: actual.exists,
       consumida: actual.get('consumida') === true,
+      deOtraSede: actual.exists && sedeDelDocumento(actual.data()) !== sedeDelDocumento({ sedeId: i.sedeId }),
     });
+
+    if (destino === 'DE_OTRA_SEDE') {
+      deOtraSede.push(i.correo);
+      return;
+    }
 
     if (destino === 'NO_TOCAR') {
       yaEntraron.push(i.correo);
@@ -172,7 +181,7 @@ export async function guardarInvitaciones(
   });
 
   await lote.commit();
-  return { creadas, actualizadas, yaEntraron };
+  return { creadas, actualizadas, yaEntraron, deOtraSede };
 }
 
 export async function marcarInvitacionConsumida(correo: string, uid: string): Promise<void> {
@@ -180,6 +189,12 @@ export async function marcarInvitacionConsumida(correo: string, uid: string): Pr
     { consumida: true, consumidaPor: uid, consumidaEn: FieldValue.serverTimestamp() },
     { merge: true },
   );
+}
+
+/** La sede de una invitación, o `null` si no existe (2.0.15). */
+export async function sedeDeLaInvitacion(correo: string): Promise<string | null> {
+  const d = await db.collection(RUTAS.invitaciones).doc(correo).get();
+  return d.exists ? sedeDelDocumento(d.data()) : null;
 }
 
 export async function eliminarInvitacion(correo: string): Promise<void> {

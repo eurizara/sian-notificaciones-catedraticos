@@ -32,16 +32,13 @@ service cloud.firestore {
       return autenticado() && claims().get('activo', false) == true;
     }
 
-    function esCoordinador() {
-      return activo() && rol() == 'COORDINADOR';
-    }
-
-    function esAuditor() {
-      return activo() && rol() == 'AUDITOR';
-    }
-
+    // Emite en ALGUNA de sus sedes (2.0.15). Solo para lo que no es de una
+    // sede, como las plantillas. Con el rol global, quien da clases en su sede
+    // principal y coordina otra no podía usarlas.
     function esEmisor() {
-      return activo() && rol() in ['COORDINADOR', 'ADMINISTRADORA'];
+      return activo() && (('sedes' in claims())
+        ? claims().sedes.values().hasAny(['COORDINADOR', 'ADMINISTRADORA'])
+        : rol() in ['COORDINADOR', 'ADMINISTRADORA']);
     }
 
     function esDueno(uid) {

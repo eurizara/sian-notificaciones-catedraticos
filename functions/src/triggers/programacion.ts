@@ -29,13 +29,12 @@ import type {
   Destinatarios,
   Programacion,
   Recurrencia,
-  Rol,
   TipoMensaje,
 } from '../domain/tipos';
 import { FieldValue, OPCIONES_LLAMABLE, RUTAS, aTimestamp, db } from '../infrastructure/firebase';
 import { escribirAsiento, nombreDe } from '../infrastructure/repositorios';
 import { sedeDelDocumento } from '../domain/sede';
-import { sedeDeLaPeticion } from '../application/sedeDeLaPeticion';
+import { sujetoEnSede } from '../application/sedeDeLaPeticion';
 
 const ZONA_INSTITUCIONAL = 'America/Guatemala';
 
@@ -50,20 +49,11 @@ function sujetoDe(peticion: {
   if (!peticion.auth) {
     throw new HttpsError('unauthenticated', 'Hay que iniciar sesión.');
   }
-  let sede: { sedeId: string; rol: Rol };
   try {
-    sede = sedeDeLaPeticion(peticion.auth.token, (peticion.data as { sedeId?: unknown } | undefined)?.sedeId);
+    return sujetoEnSede(peticion.auth, (peticion.data as { sedeId?: unknown } | undefined)?.sedeId);
   } catch (e) {
     throw traducir(e);
   }
-  return {
-    uid: peticion.auth.uid,
-    rol: sede.rol,
-    sedeId: sede.sedeId,
-    activo: peticion.auth.token.activo === true,
-    puedeEmitirUrgentes: peticion.auth.token.puedeEmitirUrgentes === true,
-    puedeCrearRecurrentes: peticion.auth.token.puedeCrearRecurrentes === true,
-  };
 }
 
 /**

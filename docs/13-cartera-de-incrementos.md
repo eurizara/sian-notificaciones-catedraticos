@@ -84,7 +84,7 @@ en cada ficha y el documento 14, sección 8).
 | 15 | RF-CAT-03 | Sin nombres repetidos en el mismo catálogo | Funcionalidad | Media | En dev | 2.0.10 | #234 | 2026-11-14 |
 | 16 | RF-CAT-04 | Cada cambio de un catálogo queda en la bitácora | Seguridad | Media | En dev | 2.0.10 | #234 | 2026-11-14 |
 | 17 | RF-CAT-05 | Cada catálogo lo mantiene solo su rol: sedes y facultades de la UMG, el superadministrador; lo que ofrece una sede, su coordinación | Seguridad | Alta | En dev | 2.0.10 | #234, #244 | 2026-11-14 |
-| 17a | 2.0-f | Las reglas exigen la sede, y lo viejo sin sede (bitácora, entregas, respuestas) se completa | Seguridad | Alta | En desarrollo (2.0.12 ampliar y 2.0.14 contraer) | 2.0.14 | #251 | 2026-11-23 |
+| 17a | 2.0-f | Las reglas exigen la sede, y lo viejo sin sede (bitácora, entregas, respuestas) se completa | Seguridad | Alta | En dev (2.0.12, 2.0.14 y su corrección 2.0.15) | 2.0.15 | #251, #253 | 2026-12-29 |
 | 17b | SED-DES | No se desactiva la única sede activa de nadie: se dice cuántas personas y quiénes | Mejora | Media | En dev | 2.0.11 | #250 | 2026-11-23 |
 | 17d | RF-FAC-06 | Una facultad puede tener coordinación propia, que solo ve y maneja lo de su facultad | Funcionalidad | Alta | Aprobada | 2.0.x | — | 2026-11-23 |
 | 17c | PROM-2.0 | Promoción de la 2.0 a QA y producción: respaldo, migración de sedes y catálogo en cada ambiente | Operación | Alta | Aprobada · espera indicación del responsable | 2.0.10 | — | 2026-11-14 |
@@ -391,7 +391,8 @@ en cada ficha y el documento 14, sección 8).
   - [x] 2.0.11 (PR #250) · SED-DES: no se desactiva la única sede activa de nadie (aprobada el 23/11/2026)
   - [x] 2.0.12 (PR #251) · 2.0-f, ampliar: consultas por sede, todo asiento con sede, listas de sedes en los perfiles, migración F1 a F3
   - [x] 2.0.13 (PR #252) · Corrección: lo que se ve (panel o bandeja, secciones) depende del rol en la sede de trabajo, no del de la sede principal
-  - [ ] 2.0.14 · 2.0-f, contraer: las reglas de Firestore exigen la sede (RF-SED-05)
+  - [x] 2.0.14 (PR #253) · 2.0-f, contraer: las reglas de Firestore exigen la sede (RF-SED-05)
+  - [ ] 2.0.15 · Corrección de seguridad (29/12/2026): las funciones del servidor también exigen la sede; varias autorizaban con el rol global
   - [ ] RF-FAC-06 · Coordinación propia de una facultad (aprobada el 23/11/2026; ficha propia)
   - [ ] RF-FAC-05 · Reportes por facultad (ficha de la ampliación)
   - [ ] 2.0-f · Las reglas exigen la sede, con pruebas cruzadas. Decisiones F1 a F3 tomadas el 23/11/2026 (ADR-009); lista para construir
@@ -553,7 +554,7 @@ en cada ficha y el documento 14, sección 8).
 
 ### 2.0-f · Las reglas exigen la sede
 
-- **Estado:** En desarrollo: 2.0.12 (ampliar, PR #251) y 2.0.14 (contraer) · **Prioridad:** Alta · **Origen:** ADR-009, plan de implementación (paso «contraer»)
+- **Estado:** En dev: 2.0.12 (ampliar, PR #251), 2.0.14 (contraer, PR #253) y 2.0.15 (las funciones del servidor) · **Prioridad:** Alta · **Origen:** ADR-009, plan de implementación (paso «contraer»)
 - **Problema:** hoy la separación por sede la cumplen la aplicación y el servidor, pero las
   reglas de Firestore todavía dejan leer a quien coordina lo de cualquier sede. Para que las
   reglas lo exijan, cada consulta tiene que pedir la sede, y lo viejo que no la tiene dejaría
@@ -603,6 +604,15 @@ en cada ficha y el documento 14, sección 8).
   los grupos, los avisos y, en la 2.1, la caja de su facultad; no lo de las otras. Se diseña
   junto con la 2.0-f, porque las reglas tienen que conocerlo. Va antes de la caja chica, que
   lo usa (decisión 12).
+- **Decisiones del responsable (29/12/2026):**
+  1. Hace lo mismo que la coordinación de la sede, solo con su facultad: su gente, sus grupos,
+     avisos a su facultad, Entregas y Respuestas.
+  2. Una persona puede coordinar una facultad y ser catedrática de otra en la misma sede.
+  3. De la bitácora ve solo lo de su gente y sus grupos: cada asiento tiene que llevar sus
+     facultades (una lista: una persona puede estar en dos). Lo anterior no la lleva.
+  4. La nombran la coordinación de la sede o el superadministrador, en Usuarios.
+- **Por precisar con el responsable:** el rol y la cuenta son de la sede o de la persona, no de la
+  facultad; hay que decidir hasta dónde llega «manejar a su gente».
 - **Criterios de aceptación:**
   - [ ] Se asigna en Usuarios, por sede y facultad, por la coordinación de la sede o el superadministrador
   - [ ] Ve y envía solo a la gente de su facultad; sus grupos solo de su facultad

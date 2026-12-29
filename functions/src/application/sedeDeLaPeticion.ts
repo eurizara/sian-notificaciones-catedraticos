@@ -21,13 +21,20 @@ export interface SedeDeLaPeticion {
 }
 
 /**
+ * El rol en la sede principal, que es lo que dice `token.rol`. **No sirve para
+ * autorizar nada** (2.0.15): solo para firmar un asiento de algo que no es de
+ * una sede. Para autorizar, `sujetoEnSede`.
+ */
+export function rolDeLaSedePrincipal(token: Readonly<Record<string, unknown>>): Rol {
+  return (ROLES as readonly string[]).includes(token.rol as string) ? (token.rol as Rol) : 'CATEDRATICO';
+}
+
+/**
  * En qué sede actúa la petición y con qué rol. Lanza `SEDE_AJENA` o
  * `FALTA_SEDE` (errores de dominio) si no se puede decidir sin adivinar.
  */
 export function sedeDeLaPeticion(token: Readonly<Record<string, unknown>>, pedida?: unknown): SedeDeLaPeticion {
-  const rolGlobal = (ROLES as readonly string[]).includes(token.rol as string)
-    ? (token.rol as Rol)
-    : 'CATEDRATICO';
+  const rolGlobal = rolDeLaSedePrincipal(token);
   const sedes = sedesDelToken(token, rolGlobal);
   const sedeId = elegirSede(sedes, pedida);
   return { sedeId, rol: rolEnSede(sedes, sedeId) ?? rolGlobal, sedes };

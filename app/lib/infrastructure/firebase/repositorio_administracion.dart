@@ -135,6 +135,7 @@ class ResultadoCarga {
     required this.rechazadas,
     this.actualizadas = 0,
     this.yaEntraron = const <String>[],
+    this.deOtraSede = const <String>[],
   });
 
   /// No estaban en la lista blanca.
@@ -145,6 +146,9 @@ class ResultadoCarga {
 
   /// Estaban y ya entraron. No se tocaron.
   final List<String> yaEntraron;
+
+  /// Tienen una invitación pendiente de otra sede. No se tocaron (2.0.15).
+  final List<String> deOtraSede;
 
   /// Pares «número de línea → motivo».
   final List<({int numero, String error})> rechazadas;
@@ -320,6 +324,10 @@ class RepositorioAdministracion {
       creadas: (m['creadas'] as num?)?.toInt() ?? 0,
       actualizadas: (m['actualizadas'] as num?)?.toInt() ?? 0,
       yaEntraron: ((m['yaEntraron'] as List<Object?>?) ?? <Object?>[])
+          .map((Object? e) => e?.toString() ?? '')
+          .where((String e) => e.isNotEmpty)
+          .toList(),
+      deOtraSede: ((m['deOtraSede'] as List<Object?>?) ?? <Object?>[])
           .map((Object? e) => e?.toString() ?? '')
           .where((String e) => e.isNotEmpty)
           .toList(),

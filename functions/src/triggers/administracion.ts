@@ -29,13 +29,15 @@ import {
   exigirMiembrosEnLugar,
   membresiasDe,
   miembrosFueraDeLugar,
+  motivoParaNoTocarLaCuenta,
   perteneceASede,
   rolEnSede,
   sedeDelDocumento,
   sedePrincipal,
   sedesDeMembresias,
+  sedesDelToken,
 } from '../domain/sede';
-import { rolDelPerfilEnSede, sedeDeLaPeticion } from '../application/sedeDeLaPeticion';
+import { rolDelPerfilEnSede, sujetoEnSede } from '../application/sedeDeLaPeticion';
 import { leerFacultades } from '../infrastructure/sedes';
 import { FieldValue, OPCIONES_LLAMABLE, RUTAS, auth, db } from '../infrastructure/firebase';
 import {
@@ -46,6 +48,7 @@ import {
   escribirAsientos,
   guardarInvitaciones,
   reemplazarMembresias,
+  sedeDeLaInvitacion,
 } from '../infrastructure/repositorios';
 
 // ---------------------------------------------------------------------------
@@ -75,40 +78,20 @@ async function exigir(
   }
 
   const uid = peticion.auth.uid;
-  const rolGlobal = peticion.auth.token.rol as Rol | undefined;
-  const activo = peticion.auth.token.activo === true;
   const correo = (peticion.auth.token.email as string | undefined) ?? '';
 
-  if (!rolGlobal || !ROLES.includes(rolGlobal)) {
-    throw new HttpsError('permission-denied', 'Tu sesión no tiene un rol asignado.');
-  }
-
   // El permiso se mira con el rol en la sede donde actúa (2.0).
-  let sedeId: string;
-  let rol: Rol;
+  let sujeto: ReturnType<typeof sujetoEnSede>;
   try {
-    ({ sedeId, rol } = sedeDeLaPeticion(peticion.auth.token, (peticion.data as { sedeId?: unknown } | undefined)?.sedeId));
-  } catch (e) {
-    throw new HttpsError('permission-denied', e instanceof Error ? e.message : 'No se pudo decidir la sede.');
-  }
-
-  try {
-    exigirPermiso(
-      {
-        uid,
-        rol,
-        activo,
-        puedeEmitirUrgentes: peticion.auth.token.puedeEmitirUrgentes === true,
-        puedeCrearRecurrentes: peticion.auth.token.puedeCrearRecurrentes === true,
-      },
-      permiso,
-    );
+    sujeto = sujetoEnSede(peticion.auth, (peticion.data as { sedeId?: unknown } | undefined)?.sedeId);
+    exigirPermiso(sujeto, permiso);
   } catch (e) {
     throw new HttpsError(
       'permission-denied',
       e instanceof ErrorDominio ? e.message : 'No tienes permiso para esta operación.',
     );
   }
+  const { rol, sedeId } = sujeto;
 
   return { actor: { uid, correo, rol }, rol, sedeId };
 }
@@ -123,6 +106,22 @@ function exigirDeLaSede(perfil: PerfilUsuario | null, solicitante: Solicitante):
     throw new HttpsError('not-found', 'Ese usuario no existe.');
   }
   return perfil;
+}
+
+/**
+ * Lo que vale para la cuenta entera —desactivarla, autorizaciones— exige
+ * coordinar todas las sedes de la persona, o ser superadministrador (2.0.15).
+ */
+function exigirPoderSobreLaCuenta(peticion: CallableRequest, perfil: PerfilUsuario, solicitante: Solicitante): void {
+  const token = peticion.auth?.token ?? {};
+  const motivo = motivoParaNoTocarLaCuenta({
+    sedesDelActor: sedesDelToken(token, solicitante.rol),
+    actorEsSuperadministrador: (token as Record<string, unknown>).adminGeneral === true,
+    objetivo: perfil,
+  });
+  if (motivo !== null) {
+    throw new HttpsError('failed-precondition', motivo);
+  }
 }
 
 /** Traduce un error del dominio a algo que el cliente pueda mostrar. */
@@ -214,6 +213,7 @@ export const crearInvitaciones = onCall(OPCIONES_LLAMABLE, async (peticion) => {
         creadas: guardado.creadas.length,
         actualizadas: guardado.actualizadas.length,
         yaEntraron: guardado.yaEntraron,
+        deOtraSede: guardado.deOtraSede,
         rechazadas: resultado.rechazadas,
       };
     }
@@ -241,7 +241,7 @@ export const crearInvitaciones = onCall(OPCIONES_LLAMABLE, async (peticion) => {
       { ...conSede(invitacion), ...(facultades.length > 0 ? { facultades } : {}) },
     ]);
 
-    if (guardado.yaEntraron.length === 0) {
+    if (guardado.creadas.length + guardado.actualizadas.length > 0) {
       const nueva = guardado.creadas.length === 1;
       await escribirAsiento(
         asiento(
@@ -261,6 +261,7 @@ export const crearInvitaciones = onCall(OPCIONES_LLAMABLE, async (peticion) => {
       creadas: guardado.creadas.length,
       actualizadas: guardado.actualizadas.length,
       yaEntraron: guardado.yaEntraron,
+      deOtraSede: guardado.deOtraSede,
       rechazadas: [],
     };
   } catch (e) {
@@ -278,6 +279,10 @@ export const revocarInvitacion = onCall(OPCIONES_LLAMABLE, async (peticion) => {
     throw new HttpsError('invalid-argument', 'Falta el correo de la invitación.');
   }
 
+  // 2.0.15: solo las de su sede. La de otra se responde como si no existiera.
+  if ((await sedeDeLaInvitacion(correo)) !== solicitante.sedeId) {
+    throw new HttpsError('not-found', 'Esa invitación no existe.');
+  }
   await eliminarInvitacion(correo);
   await escribirAsiento(
     asiento(
@@ -351,6 +356,7 @@ export const cambiarEstadoUsuario = onCall(OPCIONES_LLAMABLE, async (peticion) =
   }
 
   const perfil = exigirDeLaSede(await buscarPerfil(uid), solicitante);
+  exigirPoderSobreLaCuenta(peticion, perfil, solicitante);
 
   // RN-10: se desactiva, no se borra. El historial queda íntegro.
   await actualizarPerfil(uid, { activo });
@@ -388,6 +394,7 @@ export const cambiarAutorizacionesFinas = onCall(OPCIONES_LLAMABLE, async (petic
   }
 
   const perfil = exigirDeLaSede(await buscarPerfil(uid), solicitante);
+  exigirPoderSobreLaCuenta(peticion, perfil, solicitante);
 
   const urgentes = puedeEmitirUrgentes ?? perfil.puedeEmitirUrgentes;
   const recurrentes = puedeCrearRecurrentes ?? perfil.puedeCrearRecurrentes;

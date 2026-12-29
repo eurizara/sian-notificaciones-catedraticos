@@ -22,11 +22,12 @@ import { logger } from 'firebase-functions/v2';
 
 import { estadoTrasAbrir, exigirConfirmable } from '../application/confirmacion';
 import { podiaAcusar } from '../domain/acuse';
+import { rolDeLaSedePrincipal, sujetoEnSede } from '../application/sedeDeLaPeticion';
 import { exigirPermiso } from '../domain/autorizacion';
 import { crearAsiento } from '../domain/bitacora';
 import { ErrorDominio } from '../domain/errores';
 import { sedeDelDocumento } from '../domain/sede';
-import type { EstadoEntrega, Rol } from '../domain/tipos';
+import type { EstadoEntrega } from '../domain/tipos';
 import { FieldValue, OPCIONES_LLAMABLE, RUTAS, db } from '../infrastructure/firebase';
 import { escribirAsiento } from '../infrastructure/repositorios';
 
@@ -133,7 +134,7 @@ export const confirmarLectura = onCall(OPCIONES_LLAMABLE, async (peticion) => {
 
   const uid = peticion.auth.uid;
   const correo = (peticion.auth.token.email as string | undefined) ?? '';
-  const rol = (peticion.auth.token.rol as Rol | undefined) ?? 'CATEDRATICO';
+  const rol = rolDeLaSedePrincipal(peticion.auth.token);
   const { mensajeId, dispositivo } = peticion.data as {
     mensajeId?: string;
     dispositivo?: string;
@@ -229,12 +230,6 @@ export const confirmarLectura = onCall(OPCIONES_LLAMABLE, async (peticion) => {
  * PROPIO: sobre sus mensajes sí, sobre los ajenos no.
  */
 export const detalleEntregas = onCall(OPCIONES_LLAMABLE, async (peticion) => {
-  const sujeto = {
-    uid: peticion.auth?.uid ?? '',
-    rol: (peticion.auth?.token.rol as Rol | undefined) ?? 'CATEDRATICO',
-    activo: peticion.auth?.token.activo === true,
-  };
-
   if (!peticion.auth) {
     throw new HttpsError('unauthenticated', 'Hay que iniciar sesión.');
   }
@@ -252,6 +247,10 @@ export const detalleEntregas = onCall(OPCIONES_LLAMABLE, async (peticion) => {
       throw new HttpsError('not-found', 'Ese mensaje no existe.');
     }
 
+    // 2.0.15: la sede la dice el aviso, y se mira con el rol que la persona
+    // tiene ALLÍ. Con el rol global, quien coordinaba una sede veía quién
+    // recibió los avisos de otra.
+    const sujeto = sujetoEnSede(peticion.auth, sedeDelDocumento(mensaje.data()));
     exigirPermiso(sujeto, 'VER_REPORTE_ENTREGAS', {
       creadoPor: (mensaje.get('creadoPor') as string | undefined) ?? '',
     });

@@ -38,7 +38,7 @@ import {
   resolverDestinatarios,
 } from '../application/resolverDestinatarios';
 import { SEDE_INICIAL, enVariasSedes, sedeDelDocumento, tituloConSede } from '../domain/sede';
-import { sedeDeLaPeticion } from '../application/sedeDeLaPeticion';
+import { sujetoEnSede } from '../application/sedeDeLaPeticion';
 import { leerFacultades, nombreDeSede } from '../infrastructure/sedes';
 import { LARGO_DE_ACUSE, armarSeña, cabecerasDeEnvio } from '../domain/acuse';
 import {
@@ -98,18 +98,7 @@ function sujetoDe(
   if (!peticion.auth) {
     throw new HttpsError('unauthenticated', 'Hay que iniciar sesión.');
   }
-  const { sedeId, rol } = sedeDeLaPeticion(
-    peticion.auth.token,
-    (peticion.data as { sedeId?: unknown } | undefined)?.sedeId,
-  );
-  return {
-    uid: peticion.auth.uid,
-    rol,
-    sedeId,
-    activo: peticion.auth.token.activo === true,
-    puedeEmitirUrgentes: peticion.auth.token.puedeEmitirUrgentes === true,
-    puedeCrearRecurrentes: peticion.auth.token.puedeCrearRecurrentes === true,
-  };
+  return sujetoEnSede(peticion.auth, (peticion.data as { sedeId?: unknown } | undefined)?.sedeId);
 }
 
 /** El sujeto, o el error traducido para el cliente si la sede no se puede decidir. */
