@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sian/application/proveedores_sede.dart';
 import 'package:sian/application/proveedores_sesion.dart';
 import 'package:sian/domain/rol.dart';
 import 'package:sian/domain/sesion.dart';
@@ -32,14 +33,19 @@ class RepositorioPlantillasFalso implements RepositorioPlantillas {
   final List<Plantilla> guardadas = <Plantilla>[];
   final List<String> borradas = <String>[];
 
+  /// En qué sede se pidió cada cosa (2.0.16).
+  final List<String> sedes = <String>[];
+
   @override
-  Stream<List<Plantilla>> observar() async* {
+  Stream<List<Plantilla>> observar(String sede) async* {
+    sedes.add(sede);
     yield List<Plantilla>.of(_plantillas);
     yield* _flujo.stream;
   }
 
   @override
-  Future<void> guardar(Plantilla p) async {
+  Future<void> guardar(Plantilla p, {required String sede}) async {
+    sedes.add('guardar $sede');
     guardadas.add(p);
     _plantillas.add(p);
     _flujo.add(List<Plantilla>.of(_plantillas));
@@ -247,6 +253,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(plantillas.guardadas, hasLength(1));
+      // 2.0.16: queda en la sede de trabajo.
+      expect(plantillas.sedes, contains('guardar bdm'));
       final Plantilla g = plantillas.guardadas.single;
       expect(g.nombre, 'Actas');
       expect(g.titulo, 'Cierre de actas');
@@ -268,5 +276,37 @@ void main() {
         expect(plantillas.borradas, <String>['p-1']);
       },
     );
+  });
+
+  test('2.0.16 · al cambiar de sede se piden las de la otra', () async {
+    final RepositorioPlantillasFalso repo = RepositorioPlantillasFalso(
+      const <Plantilla>[],
+    );
+    final ProviderContainer c = ProviderContainer(
+      overrides: [
+        repositorioPlantillasProvider.overrideWithValue(repo),
+        sesionActualProvider.overrideWithValue(
+          const SesionActiva(
+            UsuarioSesion(
+              uid: 'yo',
+              correo: 'yo@umg.edu.gt',
+              nombre: 'Yo',
+              rol: Rol.coordinador,
+              activo: true,
+              sedes: <String, Rol>{
+                'bdm': Rol.coordinador,
+                'villa-nueva': Rol.coordinador,
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(c.dispose);
+    c.listen(plantillasPropiasProvider, (_, _) {});
+    await c.read(plantillasPropiasProvider.future);
+    c.read(sedeDeTrabajoProvider.notifier).elegir('villa-nueva');
+    await c.read(plantillasPropiasProvider.future);
+    expect(repo.sedes, <String>['bdm', 'villa-nueva']);
   });
 }

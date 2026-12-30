@@ -21,7 +21,7 @@ comporta nada:
     propia migración lo hace constar; F2, entregas y respuestas (`hilos`)
     toman la sede de su aviso; F3, cada perfil guarda `sedesIds` y
     `sedesCoordina`, las listas que leen las reglas. También las invitaciones
-    sin sede pasan a `bdm`.
+    y las plantillas (2.0.16) sin sede pasan a `bdm`.
 
 Escribe por tandas de 500 (`batchWrite`), así que miles de entregas no tardan
 lo que tardarían una por una.
@@ -124,7 +124,7 @@ def sede_de_ruta(ruta, campos, sede_de_mensaje):
 def planificar(*, usuarios, grupos, mensajes, existe_sede, existe_facultad,
                facultad_a_todos=False, admin_general=None,
                facultades_por_sede=(), catalogo=None,
-               invitaciones=(), bitacora=(), entregas=(), hilos=(), ahora=None):
+               invitaciones=(), bitacora=(), entregas=(), hilos=(), plantillas=(), ahora=None):
     """
     Cada operación es (ruta, cambios, debe_existir). `debe_existir=False` solo
     crea si no está; `True` solo actualiza lo que ya está. Así ninguna operación
@@ -137,7 +137,7 @@ def planificar(*, usuarios, grupos, mensajes, existe_sede, existe_facultad,
     ops = []
     resumen = {'sede': 0, 'facultad': 0, 'usuarios': 0, 'facultad_a_perfiles': 0,
                'admin_general': 0, 'grupos': 0, 'mensajes': 0,
-               'catalogo_facultades': 0, 'listas_de_sedes': 0, 'invitaciones': 0,
+               'catalogo_facultades': 0, 'listas_de_sedes': 0, 'invitaciones': 0, 'plantillas': 0,
                'bitacora': 0, 'entregas': 0, 'hilos': 0, 'conflictos': []}
 
     if not existe_sede:
@@ -200,7 +200,8 @@ def planificar(*, usuarios, grupos, mensajes, existe_sede, existe_facultad,
         if cambios:
             ops.append((f'usuarios/{uid}', cambios, True))
 
-    for coleccion, docs in (('grupos', grupos), ('mensajes', mensajes), ('invitaciones', invitaciones)):
+    for coleccion, docs in (('grupos', grupos), ('mensajes', mensajes), ('invitaciones', invitaciones),
+                            ('plantillas', plantillas)):
         for doc_id, d in docs:
             if not d.get('sedeId'):
                 ops.append((f'{coleccion}/{doc_id}', {'sedeId': SEDE_INICIAL}, True))
@@ -317,7 +318,7 @@ def main(argv):
         existe_facultad=existe(f'sedes/{SEDE_INICIAL}/facultades/{FACULTAD_INICIAL}'),
         facultad_a_todos=facultad_a_todos, admin_general=admin,
         facultades_por_sede=facultades_por_sede, catalogo=dict(todos('facultades')),
-        invitaciones=todos('invitaciones'), bitacora=todos('bitacora'),
+        invitaciones=todos('invitaciones'), bitacora=todos('bitacora'), plantillas=todos('plantillas'),
         entregas=grupo_de_colecciones('entregas'), hilos=grupo_de_colecciones('hilos'),
     )
     print(f'Proyecto {proyecto} · {"APLICANDO" if aplicar else "solo el plan (sin escribir)"}')

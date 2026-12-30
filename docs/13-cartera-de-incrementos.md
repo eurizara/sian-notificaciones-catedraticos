@@ -392,7 +392,8 @@ en cada ficha y el documento 14, sección 8).
   - [x] 2.0.12 (PR #251) · 2.0-f, ampliar: consultas por sede, todo asiento con sede, listas de sedes en los perfiles, migración F1 a F3
   - [x] 2.0.13 (PR #252) · Corrección: lo que se ve (panel o bandeja, secciones) depende del rol en la sede de trabajo, no del de la sede principal
   - [x] 2.0.14 (PR #253) · 2.0-f, contraer: las reglas de Firestore exigen la sede (RF-SED-05)
-  - [ ] 2.0.15 · Corrección de seguridad (29/12/2026): las funciones del servidor también exigen la sede; varias autorizaban con el rol global
+  - [x] 2.0.15 (PR #255) · Corrección de seguridad (29/12/2026): las funciones del servidor también exigen la sede; varias autorizaban con el rol global
+  - [ ] 2.0.16 · Plantillas por sede (decisión del responsable, 30/12/2026)
   - [ ] RF-FAC-06 · Coordinación propia de una facultad (aprobada el 23/11/2026; ficha propia)
   - [ ] RF-FAC-05 · Reportes por facultad (ficha de la ampliación)
   - [ ] 2.0-f · Las reglas exigen la sede, con pruebas cruzadas. Decisiones F1 a F3 tomadas el 23/11/2026 (ADR-009); lista para construir
@@ -604,15 +605,15 @@ en cada ficha y el documento 14, sección 8).
   los grupos, los avisos y, en la 2.1, la caja de su facultad; no lo de las otras. Se diseña
   junto con la 2.0-f, porque las reglas tienen que conocerlo. Va antes de la caja chica, que
   lo usa (decisión 12).
-- **Decisiones del responsable (29/12/2026):**
+- **Decisiones del responsable (29 y 30/12/2026):**
   1. Hace lo mismo que la coordinación de la sede, solo con su facultad: su gente, sus grupos,
      avisos a su facultad, Entregas y Respuestas.
   2. Una persona puede coordinar una facultad y ser catedrática de otra en la misma sede.
   3. De la bitácora ve solo lo de su gente y sus grupos: cada asiento tiene que llevar sus
      facultades (una lista: una persona puede estar en dos). Lo anterior no la lleva.
   4. La nombran la coordinación de la sede o el superadministrador, en Usuarios.
-- **Por precisar con el responsable:** el rol y la cuenta son de la sede o de la persona, no de la
-  facultad; hay que decidir hasta dónde llega «manejar a su gente».
+  5. (30/12/2026) «Manejar a su gente»: invita catedráticos a su facultad y agrega o quita a
+     personas de ella. No cambia roles de sede ni toca cuentas.
 - **Criterios de aceptación:**
   - [ ] Se asigna en Usuarios, por sede y facultad, por la coordinación de la sede o el superadministrador
   - [ ] Ve y envía solo a la gente de su facultad; sus grupos solo de su facultad

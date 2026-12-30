@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../application/proveedores_sede.dart';
 import '../../infrastructure/firebase/repositorio_plantillas.dart';
 import '../shared/tema.dart';
 import '../shared/textos.dart';
@@ -22,7 +23,9 @@ final Provider<RepositorioPlantillas> repositorioPlantillasProvider =
 
 final StreamProvider<List<Plantilla>> plantillasPropiasProvider =
     StreamProvider<List<Plantilla>>(
-      (Ref ref) => ref.watch(repositorioPlantillasProvider).observar(),
+      (Ref ref) => ref
+          .watch(repositorioPlantillasProvider)
+          .observar(ref.watch(sedeDeTrabajoProvider)),
     );
 
 const List<Plantilla> plantillasPredefinidas = <Plantilla>[

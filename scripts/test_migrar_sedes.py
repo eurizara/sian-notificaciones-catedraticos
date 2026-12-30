@@ -176,6 +176,11 @@ class Contraer(unittest.TestCase):
         ops, _ = plan(invitaciones=[('a@x', {}), ('b@x', {'sedeId': 'villa-nueva'})])
         self.assertEqual(ops, [('invitaciones/a@x', {'sedeId': 'bdm'}, True)])
 
+    def test_plantillas_sin_sede_a_bdm(self):
+        ops, r = plan(plantillas=[('p1', {}), ('p2', {'sedeId': 'villa-nueva'})])
+        self.assertEqual(ops, [('plantillas/p1', {'sedeId': 'bdm'}, True)])
+        self.assertEqual(r['plantillas'], 1)
+
     def test_es_idempotente_con_todo_completo(self):
         memb = {'bdm': {'rol': 'CATEDRATICO', 'facultades': []}}
         self.assertEqual(plan(

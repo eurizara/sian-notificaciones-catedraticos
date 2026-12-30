@@ -583,6 +583,7 @@ class _SeccionMensajesState extends ConsumerState<SeccionMensajes> {
               urgente: _urgente,
               requiereConfirmacion: _requiereConfirmacion,
             ),
+            sede: ref.read(sedeDeTrabajoProvider),
           );
       avisos.showSnackBar(
         SnackBar(content: Text(Textos.plantillaGuardada(nombre))),
