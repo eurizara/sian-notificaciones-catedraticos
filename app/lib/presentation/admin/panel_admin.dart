@@ -171,7 +171,9 @@ final List<SeccionAdmin> _secciones = <SeccionAdmin>[
     construir: SeccionCatalogos.new,
     visiblePara: (Rol rol) => rol.usaPanelAdministrativo,
     visibleSegunPersona: (UsuarioSesion u) =>
-        u.rol == Rol.coordinador || u.adminGeneral,
+        // Quien coordina solo una facultad no mantiene catálogos (RF-FAC-06).
+        (u.rol == Rol.coordinador && u.soloFacultades == null) ||
+        u.adminGeneral,
   ),
   SeccionAdmin(
     icono: Icons.fact_check_outlined,

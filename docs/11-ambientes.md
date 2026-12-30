@@ -289,6 +289,8 @@ que ya tenía alguna sede, con su mismo identificador; si dos sedes usan el mism
 identificadores distintos, no adivina: lo muestra como «AVISO» y no crea la segunda.
 **Desde la 2.0.12 (2.0-f)** también completa lo viejo sin sede —bitácora, entregas, respuestas,
 invitaciones— y las listas `sedesIds`/`sedesCoordina` de cada perfil, por tandas de 500.
+Desde la 2.0.16 pone sede a las plantillas, y desde la 2.0.17 dice de qué facultad es cada
+persona, grupo, invitación y aviso (`ambitos`).
 **Se corre antes de desplegar la 2.0.12 en un ambiente**: la aplicación ya pide los datos
 filtrados por sede, y lo que no la tenga no se vería. **No toca la bitácora**, que es inmutable: un asiento sin sede se lee como de `bdm`.
 Es idempotente (la segunda corrida no escribe nada) y cada escritura lleva una

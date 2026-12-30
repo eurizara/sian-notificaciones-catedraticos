@@ -11,6 +11,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 
 import 'repositorio_adjuntos.dart';
 import '../../core/sede_de_trabajo.dart';
+import 'repositorio_administracion.dart' show soloAmbitos;
 
 /// Unidad del intervalo de una recurrencia (RF-PRG-06).
 enum UnidadIntervalo {
@@ -403,12 +404,14 @@ class RepositorioProgramacion {
   Stream<List<MensajeProgramado>> observarProgramados({
     String? soloDe,
     String? sede,
+    List<String>? ambitos,
   }) {
     Query<Map<String, dynamic>> consulta = _db.collection('mensajes');
     // 2.0-f: la sede en la consulta, para que las reglas puedan exigirla.
     if (sede != null) {
       consulta = consulta.where('sedeId', isEqualTo: sede);
     }
+    consulta = soloAmbitos(consulta, ambitos);
 
     if (soloDe != null) {
       consulta = consulta.where('creadoPor', isEqualTo: soloDe);
@@ -421,10 +424,12 @@ class RepositorioProgramacion {
         .asyncMap((QuerySnapshot<Map<String, dynamic>> s) async {
           // Solo los grupos de la sede (2.0-f): las reglas no dejan pedir
           // los de todas.
-          final QuerySnapshot<Map<String, dynamic>> grupos = await (sede == null
-                  ? _db.collection('grupos')
-                  : _db.collection('grupos').where('sedeId', isEqualTo: sede))
-              .get();
+          final QuerySnapshot<Map<String, dynamic>> grupos = await soloAmbitos(
+            sede == null
+                ? _db.collection('grupos')
+                : _db.collection('grupos').where('sedeId', isEqualTo: sede),
+            ambitos,
+          ).get();
           final Map<String, String> nombresPorId = <String, String>{
             for (final QueryDocumentSnapshot<Map<String, dynamic>> g
                 in grupos.docs)

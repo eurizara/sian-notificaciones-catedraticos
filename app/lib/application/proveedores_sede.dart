@@ -59,3 +59,12 @@ final Provider<UsuarioSesion?> usuarioEnSedeProvider =
       }
       return sesion.usuario.enSede(ref.watch(sedeDeTrabajoProvider));
     });
+
+/// Si en la sede de trabajo coordina solo unas facultades, las claves con que
+/// se piden sus listas (RF-FAC-06). Nulo: toda la sede.
+final Provider<List<String>?> ambitosDeTrabajoProvider =
+    Provider<List<String>?>(
+      (Ref ref) => ref
+          .watch(usuarioEnSedeProvider)
+          ?.ambitosEn(ref.watch(sedeDeTrabajoProvider)),
+    );

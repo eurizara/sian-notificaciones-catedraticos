@@ -41,6 +41,10 @@ describe('adjuntos de un aviso', () => {
     await assertSucceeds(subir(como({ rol: 'CATEDRATICO', sedes: { bdm: 'CATEDRATICO', 'villa-nueva': 'COORDINADOR' } })));
   });
 
+  it('sube quien coordina una facultad, aunque en la sede sea catedrático (RF-FAC-06)', async () => {
+    await assertSucceeds(subir(como({ rol: 'CATEDRATICO', sedes: { bdm: 'CATEDRATICO' }, coordinaFacultad: true })));
+  });
+
   it('un token de antes de la 2.0, sin sedes, sigue valiendo con su rol', async () => {
     await assertSucceeds(subir(como({ rol: 'ADMINISTRADORA' })));
     await assertFails(subir(como({ rol: 'CATEDRATICO' })));

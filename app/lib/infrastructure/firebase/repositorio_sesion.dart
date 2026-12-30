@@ -225,6 +225,7 @@ class RepositorioSesionFirebase implements RepositorioSesion {
             : rol.recibeMensajes,
         adminGeneral: token.claims?['adminGeneral'] == true,
         sedes: sedesDelToken(token.claims?['sedes']),
+        coordinaFacultades: coordinaDelPerfil(datos['membresias']),
       ),
     );
   }
@@ -331,6 +332,21 @@ class _CambioDeAuth extends _EventoSesion {
 class _SesionAfirmada extends _EventoSesion {
   const _SesionAfirmada(this.sesion);
   final Sesion sesion;
+}
+
+/// Qué facultades coordina en cada sede (RF-FAC-06), de las membresías de su
+/// perfil. Lo que no tiene la forma esperada se descarta.
+Map<String, List<String>> coordinaDelPerfil(Object? membresias) {
+  final Map<String, List<String>> r = <String, List<String>>{};
+  if (membresias is Map) {
+    membresias.forEach((Object? sede, Object? m) {
+      final Object? c = m is Map ? m['coordina'] : null;
+      if (sede is String && c is List && c.isNotEmpty) {
+        r[sede] = c.whereType<String>().toList();
+      }
+    });
+  }
+  return r;
 }
 
 /// Las sedes del token: `sedeId` → rol (2.0). Lo que no tiene forma válida se

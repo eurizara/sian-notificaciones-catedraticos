@@ -294,12 +294,39 @@ class RepositorioAdminFalso extends RepositorioAdministracion {
   Future<void> cambiarAdminGeneral({required String uid, required bool valor}) async =>
       cambiosAdminGeneral.add((uid: uid, valor: valor));
 
+  /// Lo que se pidió sobre coordinar facultades (RF-FAC-06).
+  final List<String> coordinaciones = <String>[];
+
   @override
-  Stream<List<InvitacionVista>> observarInvitaciones({String? sede}) =>
+  Future<void> cambiarCoordinacion({
+    required String uid,
+    required List<String> facultades,
+  }) async => coordinaciones.add('$uid ${facultades.join(',')}');
+
+  /// Invitaciones pedidas, como «correo rol facultades».
+  final List<String> invitadas = <String>[];
+
+  @override
+  Future<ResultadoCarga> crearInvitacion({
+    required String correo,
+    required String rol,
+    String nombre = '',
+    List<String> facultades = const <String>[],
+  }) async {
+    invitadas.add('$correo $rol ${facultades.join(',')}');
+    return ResultadoCarga(
+      creadas: 0,
+      rechazadas: const <({int numero, String error})>[],
+      agregadas: <String>[correo],
+    );
+  }
+
+  @override
+  Stream<List<InvitacionVista>> observarInvitaciones({String? sede, List<String>? ambitos}) =>
       Stream<List<InvitacionVista>>.value(invitaciones);
 
   @override
-  Stream<List<UsuarioVista>> observarUsuarios({String? sede}) =>
+  Stream<List<UsuarioVista>> observarUsuarios({String? sede, List<String>? ambitos}) =>
       Stream<List<UsuarioVista>>.value(usuarios);
 
   @override
@@ -307,6 +334,7 @@ class RepositorioAdminFalso extends RepositorioAdministracion {
     String? tipo,
     int limite = 100,
     String? sede,
+    List<String>? ambitos,
   }) => Stream<List<AsientoVista>>.value(
     tipo == null || tipo.isEmpty
         ? asientos
@@ -560,7 +588,7 @@ class RepositorioGruposFalso extends RepositorioGrupos {
       <({String grupoId, bool activo})>[];
 
   @override
-  Stream<List<GrupoDetalle>> observarGrupos({String? sede}) =>
+  Stream<List<GrupoDetalle>> observarGrupos({String? sede, List<String>? ambitos}) =>
       Stream<List<GrupoDetalle>>.value(grupos);
 
   @override
@@ -612,12 +640,15 @@ class RepositorioProgramacionFalso extends RepositorioProgramacion {
 
   /// La sede que pidió la última consulta (2.0-f).
   String? sedePedida;
+  List<String>? ambitosPedidos;
 
   @override
   Stream<List<MensajeProgramado>> observarProgramados({
     String? soloDe,
     String? sede,
+    List<String>? ambitos,
   }) {
+    ambitosPedidos = ambitos;
     filtradoPor = soloDe;
     sedePedida = sede;
     return Stream<List<MensajeProgramado>>.value(programados);

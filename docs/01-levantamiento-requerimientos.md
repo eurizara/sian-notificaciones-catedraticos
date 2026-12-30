@@ -87,6 +87,7 @@ y no distingue lo urgente de lo informativo.
 | Elegir, del catálogo único, las facultades que ofrece su sede (2.0.6, RF-CAT-05); no se retira una que alguien tiene | Sí | No | No | No |
 | Mantener el catálogo único de facultades de la UMG (2.0.6) | Si es superadministrador | Si es superadministrador | No | Si es superadministrador |
 | Decidir a qué facultades de su sede pertenece cada persona (2.0, RF-FAC-01) | Sí | No | No | No |
+| Nombrar a quien coordina una facultad (2.0.17, RF-FAC-06). Quien la coordina hace lo de la coordinación solo con ella: envía, agrupa, invita catedráticos y ve sus entregas y su bitácora; no cambia roles, cuentas ni catálogos | Sí | No | No | No |
 | Mantener las sedes (2.0, RF-SED-06): superadministrador | Si es superadministrador | Si es superadministrador | No | Si es superadministrador |
 | Poner a una persona en sedes y darle un rol en cada una (2.0.1, RF-SED-02, RF-SED-06); también las propias desde la 2.0.5, sin quedarse nunca sin sede | Si es superadministrador | Si es superadministrador | No | Si es superadministrador |
 | Designar o retirar a un superadministrador (2.0.4): solo otro superadministrador; nunca a sí mismo, al último ni a un catedrático | Si es superadministrador | Si es superadministrador | No | Si es superadministrador |

@@ -76,6 +76,12 @@ class UsuarioVista {
   /// Su rol en esa sede; el global si el perfil aún no tiene membresías.
   String rolEn(String sede) => (_en(sede)?['rol'] as String?) ?? rol;
 
+  /// Las facultades que coordina en esa sede (RF-FAC-06).
+  List<String> coordinaEn(String sede) =>
+      ((_en(sede)?['coordina'] as List<Object?>?) ?? const <Object?>[])
+          .map((Object? f) => '$f')
+          .toList();
+
   /// Sus facultades en esa sede (RF-FAC-01).
   List<String> facultadesEn(String sede) =>
       ((_en(sede)?['facultades'] as List<Object?>?) ?? const <Object?>[])
@@ -136,7 +142,11 @@ class ResultadoCarga {
     this.actualizadas = 0,
     this.yaEntraron = const <String>[],
     this.deOtraSede = const <String>[],
+    this.agregadas = const <String>[],
   });
+
+  /// Ya estaban en la sede: se agregaron a la facultad (RF-FAC-06).
+  final List<String> agregadas;
 
   /// No estaban en la lista blanca.
   final int creadas;
@@ -153,6 +163,15 @@ class ResultadoCarga {
   /// Pares «número de línea → motivo».
   final List<({int numero, String error})> rechazadas;
 }
+
+/// Limita una consulta a unas facultades (`sede/facultad`, RF-FAC-06). Sin
+/// [ambitos], la deja como estaba: toda la sede.
+Query<Map<String, dynamic>> soloAmbitos(
+  Query<Map<String, dynamic>> consulta,
+  List<String>? ambitos,
+) => ambitos == null
+    ? consulta
+    : consulta.where('ambitos', arrayContainsAny: ambitos);
 
 class RepositorioAdministracion {
   RepositorioAdministracion({
@@ -176,10 +195,17 @@ class RepositorioAdministracion {
 
   /// Con [sede], solo las de esa sede: la consulta la pide, no se filtra
   /// después (2.0-f, para que las reglas puedan exigirla).
-  Stream<List<InvitacionVista>> observarInvitaciones({String? sede}) {
-    final Query<Map<String, dynamic>> consulta = sede == null
-        ? _db.collection('invitaciones')
-        : _db.collection('invitaciones').where('sedeId', isEqualTo: sede);
+  /// Con [ambitos] (`sede/facultad`), solo las de esas facultades (RF-FAC-06).
+  Stream<List<InvitacionVista>> observarInvitaciones({
+    String? sede,
+    List<String>? ambitos,
+  }) {
+    final Query<Map<String, dynamic>> consulta = soloAmbitos(
+      sede == null
+          ? _db.collection('invitaciones')
+          : _db.collection('invitaciones').where('sedeId', isEqualTo: sede),
+      ambitos,
+    );
     return consulta.snapshots().map((
       QuerySnapshot<Map<String, dynamic>> s,
     ) {
@@ -210,8 +236,14 @@ class RepositorioAdministracion {
 
   /// Con [sede], la gente de esa sede (`sedesIds`, 2.0-f); sin ella, todas,
   /// que solo puede pedir el superadministrador.
-  Stream<List<UsuarioVista>> observarUsuarios({String? sede}) {
-    final Query<Map<String, dynamic>> consulta = sede == null
+  /// Con [ambitos], la de esas facultades (RF-FAC-06).
+  Stream<List<UsuarioVista>> observarUsuarios({
+    String? sede,
+    List<String>? ambitos,
+  }) {
+    final Query<Map<String, dynamic>> consulta = ambitos != null
+        ? soloAmbitos(_db.collection('usuarios'), ambitos)
+        : sede == null
         ? _db.collection('usuarios')
         : _db.collection('usuarios').where('sedesIds', arrayContains: sede);
     return consulta.snapshots().map((
@@ -255,6 +287,7 @@ class RepositorioAdministracion {
     String? tipo,
     int limite = 100,
     String? sede,
+    List<String>? ambitos,
   }) {
     Query<Map<String, dynamic>> consulta = _db.collection('bitacora');
     // 2.0-f: la sede va en la consulta. Con ella, los 100 últimos son los 100
@@ -262,6 +295,7 @@ class RepositorioAdministracion {
     if (sede != null) {
       consulta = consulta.where('sedeId', isEqualTo: sede);
     }
+    consulta = soloAmbitos(consulta, ambitos);
     if (tipo != null && tipo.isNotEmpty) {
       consulta = consulta.where('tipo', isEqualTo: tipo);
     }
@@ -307,10 +341,15 @@ class RepositorioAdministracion {
     return _interpretarCarga(r.data);
   }
 
-  Future<ResultadoCarga> cargarCsv(String csv) async {
+  Future<ResultadoCarga> cargarCsv(
+    String csv, {
+    List<String>? facultades,
+  }) async {
     final HttpsCallableResult<Object?> r = await _fn
         .httpsCallable('crearInvitaciones')
-        .call<Object?>(conSede(<String, Object?>{'csv': csv}));
+        .call<Object?>(
+          conSede(<String, Object?>{'csv': csv, 'facultades': ?facultades}),
+        );
     return _interpretarCarga(r.data);
   }
 
@@ -326,6 +365,9 @@ class RepositorioAdministracion {
       yaEntraron: ((m['yaEntraron'] as List<Object?>?) ?? <Object?>[])
           .map((Object? e) => e?.toString() ?? '')
           .where((String e) => e.isNotEmpty)
+          .toList(),
+      agregadas: ((m['agregadas'] as List<Object?>?) ?? <Object?>[])
+          .map((Object? e) => e?.toString() ?? '')
           .toList(),
       deOtraSede: ((m['deOtraSede'] as List<Object?>?) ?? <Object?>[])
           .map((Object? e) => e?.toString() ?? '')
@@ -355,6 +397,19 @@ class RepositorioAdministracion {
   }) async {
     await _fn
         .httpsCallable('cambiarFacultades')
+        .call<Object?>(
+          conSede(<String, Object?>{'uid': uid, 'facultades': facultades}),
+        );
+  }
+
+  /// Qué facultades coordina en la sede de trabajo (RF-FAC-06). Lista vacía:
+  /// ninguna.
+  Future<void> cambiarCoordinacion({
+    required String uid,
+    required List<String> facultades,
+  }) async {
+    await _fn
+        .httpsCallable('cambiarCoordinacionDeFacultad')
         .call<Object?>(
           conSede(<String, Object?>{'uid': uid, 'facultades': facultades}),
         );

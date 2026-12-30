@@ -86,7 +86,7 @@ en cada ficha y el documento 14, sección 8).
 | 17 | RF-CAT-05 | Cada catálogo lo mantiene solo su rol: sedes y facultades de la UMG, el superadministrador; lo que ofrece una sede, su coordinación | Seguridad | Alta | En dev | 2.0.10 | #234, #244 | 2026-11-14 |
 | 17a | 2.0-f | Las reglas exigen la sede, y lo viejo sin sede (bitácora, entregas, respuestas) se completa | Seguridad | Alta | En dev (2.0.12, 2.0.14 y su corrección 2.0.15) | 2.0.15 | #251, #253 | 2026-12-29 |
 | 17b | SED-DES | No se desactiva la única sede activa de nadie: se dice cuántas personas y quiénes | Mejora | Media | En dev | 2.0.11 | #250 | 2026-11-23 |
-| 17d | RF-FAC-06 | Una facultad puede tener coordinación propia, que solo ve y maneja lo de su facultad | Funcionalidad | Alta | Aprobada | 2.0.x | — | 2026-11-23 |
+| 17d | RF-FAC-06 | Una facultad puede tener coordinación propia, que solo ve y maneja lo de su facultad | Funcionalidad | Alta | En desarrollo | 2.0.17 | — | 2026-12-30 |
 | 17c | PROM-2.0 | Promoción de la 2.0 a QA y producción: respaldo, migración de sedes y catálogo en cada ambiente | Operación | Alta | Aprobada · espera indicación del responsable | 2.0.10 | — | 2026-11-14 |
 
 **2.1 · Caja chica, base**
@@ -393,8 +393,9 @@ en cada ficha y el documento 14, sección 8).
   - [x] 2.0.13 (PR #252) · Corrección: lo que se ve (panel o bandeja, secciones) depende del rol en la sede de trabajo, no del de la sede principal
   - [x] 2.0.14 (PR #253) · 2.0-f, contraer: las reglas de Firestore exigen la sede (RF-SED-05)
   - [x] 2.0.15 (PR #255) · Corrección de seguridad (29/12/2026): las funciones del servidor también exigen la sede; varias autorizaban con el rol global
-  - [ ] 2.0.16 · Plantillas por sede (decisión del responsable, 30/12/2026)
-  - [ ] RF-FAC-06 · Coordinación propia de una facultad (aprobada el 23/11/2026; ficha propia)
+  - [x] 2.0.16 (PR #256) · Plantillas por sede (decisión del responsable, 30/12/2026)
+  - [ ] 2.0.17 · Coordinación propia de una facultad (RF-FAC-06)
+  - [ ] RF-FAC-06 · Coordinación propia de una facultad (2.0.17; ficha propia)
   - [ ] RF-FAC-05 · Reportes por facultad (ficha de la ampliación)
   - [ ] 2.0-f · Las reglas exigen la sede, con pruebas cruzadas. Decisiones F1 a F3 tomadas el 23/11/2026 (ADR-009); lista para construir
   - [ ] PROM-2.0 · Pasar la 2.0 a QA cuando el responsable lo indique (ficha propia)
@@ -598,7 +599,7 @@ en cada ficha y el documento 14, sección 8).
 
 ### RF-FAC-06 · Coordinación propia de una facultad
 
-- **Estado:** Aprobada (23/11/2026) · **Prioridad:** Alta · **Origen:** decisión 11 del responsable (documento 14, sección 8)
+- **Estado:** En desarrollo (2.0.17) · **Prioridad:** Alta · **Origen:** decisión 11 del responsable (documento 14, sección 8)
 - **Problema:** hoy la coordinación es de la sede entera. Una facultad con su propio
   coordinador (por ejemplo, Psicología en Boca del Monte) no tiene cómo manejar solo lo suyo.
 - **Propuesta:** un rol de coordinación **por facultad dentro de la sede**: ve y maneja la gente,
@@ -615,10 +616,11 @@ en cada ficha y el documento 14, sección 8).
   5. (30/12/2026) «Manejar a su gente»: invita catedráticos a su facultad y agrega o quita a
      personas de ella. No cambia roles de sede ni toca cuentas.
 - **Criterios de aceptación:**
-  - [ ] Se asigna en Usuarios, por sede y facultad, por la coordinación de la sede o el superadministrador
-  - [ ] Ve y envía solo a la gente de su facultad; sus grupos solo de su facultad
-  - [ ] No ve ni cambia nada de otra facultad ni de otra sede (pruebas cruzadas)
-  - [ ] El servidor y las reglas lo exigen, no solo la aplicación
+  - [x] Se asigna en Usuarios, por sede y facultad, por la coordinación de la sede o el superadministrador
+  - [x] Ve y envía solo a la gente de su facultad; sus grupos solo de su facultad
+  - [x] No ve ni cambia nada de otra facultad ni de otra sede (pruebas cruzadas)
+  - [x] El servidor y las reglas lo exigen, no solo la aplicación (103 pruebas contra el emulador)
+  - [ ] Probado por el responsable en desarrollo (F-23 a F-27 del documento 09)
 
 ### ALC-1 · Alcance muestra a quién no le aparecen los avisos
 

@@ -19,7 +19,15 @@ import {
   validarFechaFutura,
 } from '../application/despacho';
 import { crearAsiento } from '../domain/bitacora';
-import { exigirPermiso, type Sujeto } from '../domain/autorizacion';
+import { exigirPermiso } from '../domain/autorizacion';
+import {
+  ambitosDelAviso,
+  exigirSoloSuyo,
+  facultadesDeAmbitos,
+  type SujetoConAmbito,
+} from '../domain/coordinacionDeFacultad';
+import { quienPide, rolDelActor } from '../infrastructure/quienPide';
+import { leerGrupos, leerPadron } from './envio';
 import { ErrorAutorizacion, ErrorDominio } from '../domain/errores';
 import { MensajeFactory, prioridadDeDespacho } from '../domain/mensaje';
 import { calcularProximasOcurrencias } from '../domain/recurrencia/planificacion';
@@ -34,7 +42,7 @@ import type {
 import { FieldValue, OPCIONES_LLAMABLE, RUTAS, aTimestamp, db } from '../infrastructure/firebase';
 import { escribirAsiento, nombreDe } from '../infrastructure/repositorios';
 import { sedeDelDocumento } from '../domain/sede';
-import { sujetoEnSede } from '../application/sedeDeLaPeticion';
+import { resolverDestinatarios, type GrupoResuelto } from '../application/resolverDestinatarios';
 
 const ZONA_INSTITUCIONAL = 'America/Guatemala';
 
@@ -42,15 +50,15 @@ const ZONA_INSTITUCIONAL = 'America/Guatemala';
  * Quién pide y en qué sede (2.0): el rol que cuenta es el de esa sede. Si la
  * sede no se puede decidir sin adivinar, el error ya va traducido.
  */
-function sujetoDe(peticion: {
+async function sujetoDe(peticion: {
   auth?: { uid: string; token: Record<string, unknown> };
   data?: unknown;
-}): Sujeto & { sedeId: string } {
+}): Promise<SujetoConAmbito> {
   if (!peticion.auth) {
     throw new HttpsError('unauthenticated', 'Hay que iniciar sesión.');
   }
   try {
-    return sujetoEnSede(peticion.auth, (peticion.data as { sedeId?: unknown } | undefined)?.sedeId);
+    return await quienPide(peticion.auth, (peticion.data as { sedeId?: unknown } | undefined)?.sedeId);
   } catch (e) {
     throw traducir(e);
   }
@@ -68,7 +76,7 @@ function sujetoDe(peticion: {
  * No escribe nada: es un cálculo puro expuesto por la red.
  */
 export const vistaPreviaOcurrencias = onCall(OPCIONES_LLAMABLE, async (peticion) => {
-  const sujeto = sujetoDe(peticion);
+  const sujeto = await sujetoDe(peticion);
 
   try {
     exigirPermiso(sujeto, 'PROGRAMAR_ENVIO');
@@ -119,7 +127,7 @@ interface PeticionProgramar {
  * tocar el mensaje, y lo que hace que un reinicio no pierda nada.
  */
 export const programarMensaje = onCall(OPCIONES_LLAMABLE, async (peticion) => {
-  const sujeto = sujetoDe(peticion);
+  const sujeto = await sujetoDe(peticion);
   const datos = peticion.data as PeticionProgramar;
   const correo = (peticion.auth?.token.email as string | undefined) ?? '';
 
@@ -201,6 +209,19 @@ export const programarMensaje = onCall(OPCIONES_LLAMABLE, async (peticion) => {
       validarFechaFutura(primera);
     }
 
+    // De qué facultades es. Quien coordina una se comprueba ya, no el día del
+    // envío: enterarse entonces sería no avisar a nadie (RF-FAC-06).
+    let grupos: GrupoResuelto[] = [];
+    if (sujeto.soloFacultades !== null) {
+      const padron = await leerPadron(destinatarios, sujeto.sedeId);
+      grupos = padron.grupos;
+      resolverDestinatarios(
+        destinatarios, padron.usuarios, grupos, sujeto.uid, sujeto.sedeId, padron.facultades, sujeto.soloFacultades,
+      );
+    } else if (destinatarios.modo === 'GRUPOS') {
+      grupos = await leerGrupos(destinatarios.gruposIds ?? []);
+    }
+
     const refMensaje = datos.mensajeId
       ? db.collection(RUTAS.mensajes).doc(datos.mensajeId)
       : db.collection(RUTAS.mensajes).doc();
@@ -209,6 +230,13 @@ export const programarMensaje = onCall(OPCIONES_LLAMABLE, async (peticion) => {
       // La sede del aviso es la de quien lo programa (RF-SED-01); el despacho
       // resolverá los destinatarios dentro de ella.
       sedeId: sujeto.sedeId,
+      ambitos: ambitosDelAviso({
+        sedeId: sujeto.sedeId,
+        destinatarios,
+        facultadesDeLosGrupos: grupos.map((g) => g.facultadId),
+        soloFacultades: sujeto.soloFacultades,
+      }),
+      ...(sujeto.soloFacultades === null ? {} : { soloFacultades: [...sujeto.soloFacultades] }),
       ...mensaje,
       creadoEn: aTimestamp(mensaje.creadoEn),
       estado: 'PROGRAMADO',
@@ -238,7 +266,7 @@ export const programarMensaje = onCall(OPCIONES_LLAMABLE, async (peticion) => {
     await escribirAsiento(
       crearAsiento({
         tipo: 'MENSAJE_PROGRAMADO',
-        actor: { uid: sujeto.uid, correo, rol: sujeto.rol },
+        actor: { uid: sujeto.uid, correo, rol: rolDelActor(sujeto) },
         entidad: 'MENSAJE',
         entidadId: refMensaje.id,
         resumen: esRecurrente
@@ -297,12 +325,17 @@ export const cambiarProgramacion = onCall(OPCIONES_LLAMABLE, async (peticion) =>
 
     // La sede la dice el mensaje, no la petición (2.0): se mira con el rol que
     // la persona tiene ALLÍ, y si no pertenece a esa sede, no puede tocarlo.
-    const sujeto = sujetoDe({ auth: peticion.auth, data: { sedeId: sedeDelDocumento(doc.data()) } });
+    const sujeto = await sujetoDe({ auth: peticion.auth, data: { sedeId: sedeDelDocumento(doc.data()) } });
 
     // Alcance PROPIO para la administradora: solo sobre lo que ella creó.
     exigirPermiso(sujeto, 'CANCELAR_PROGRAMACION', {
       creadoPor: (doc.get('creadoPor') as string | undefined) ?? '',
     });
+
+    // Quien coordina una facultad, solo lo suyo o lo que es solo de ella.
+    if (doc.get('creadoPor') !== sujeto.uid) {
+      exigirSoloSuyo(sujeto.soloFacultades, facultadesDeAmbitos(doc.get('ambitos'), sujeto.sedeId), 'El aviso');
+    }
 
     const estado = doc.get('estado') as string;
     if (estado === 'ENVIADO' || estado === 'ENVIADO_CON_FALLOS') {
@@ -351,7 +384,7 @@ export const cambiarProgramacion = onCall(OPCIONES_LLAMABLE, async (peticion) =>
           : accion === 'SUSPENDER'
             ? 'MENSAJE_SUSPENDIDO'
             : 'MENSAJE_REANUDADO',
-        actor: { uid: sujeto.uid, correo, rol: sujeto.rol },
+        actor: { uid: sujeto.uid, correo, rol: rolDelActor(sujeto) },
         entidad: 'MENSAJE',
         entidadId: mensajeId,
         resumen: `«${doc.get('titulo') as string}» — ${accion.toLowerCase()}`,

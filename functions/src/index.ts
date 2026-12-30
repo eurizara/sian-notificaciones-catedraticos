@@ -59,6 +59,7 @@ export {
 } from './triggers/confirmacion';
 export {
   cambiarAutorizacionesFinas,
+  cambiarCoordinacionDeFacultad,
   cambiarEstadoGrupo,
   cambiarEstadoUsuario,
   cambiarFacultades,

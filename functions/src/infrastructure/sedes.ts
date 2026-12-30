@@ -43,12 +43,18 @@ export async function leerCatalogoDeFacultades(): Promise<ElementoCatalogo[]> {
  * 2.0 no tiene facultades, así que no cuenta.
  */
 export async function contarPersonasConFacultad(sedeId: string, facultadId: string): Promise<number> {
-  const conteo = await db
-    .collection(RUTAS.usuarios)
-    .where(new FieldPath('membresias', sedeId, 'facultades'), 'array-contains', facultadId)
-    .count()
-    .get();
-  return conteo.data().count;
+  // También quien la coordina sin pertenecer a ella (RF-FAC-06). Sin repetir a
+  // quien hace las dos cosas.
+  const consultas = await Promise.all(
+    ['facultades', 'coordina'].map((campo) =>
+      db
+        .collection(RUTAS.usuarios)
+        .where(new FieldPath('membresias', sedeId, campo), 'array-contains', facultadId)
+        .select()
+        .get(),
+    ),
+  );
+  return new Set(consultas.flatMap((c) => c.docs.map((d) => d.id))).size;
 }
 
 /** Cuántos grupos de esa sede son de esa facultad (2.0.7). */

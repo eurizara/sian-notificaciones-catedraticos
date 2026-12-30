@@ -590,9 +590,11 @@ describe('Invitaciones, grupos y configuración', () => {
     );
   });
 
-  it('todo usuario activo lee grupos y configuración, y ninguno los escribe', async () => {
+  it('la configuración la lee todo usuario activo; los grupos, quien emite; ninguno los escribe', async () => {
     const db = contexto(UID.catedratico, 'CATEDRATICO');
-    await assertSucceeds(getDoc(doc(db, 'grupos', 'g-1')));
+    // 2.0.17: un grupo dice quién está en él; a un catedrático no le hace falta.
+    await assertFails(getDoc(doc(db, 'grupos', 'g-1')));
+    await assertSucceeds(getDoc(doc(contexto(UID.administradora, 'ADMINISTRADORA'), 'grupos', 'g-1')));
     await assertSucceeds(getDoc(doc(db, 'configuracion', 'institucional')));
     await assertFails(setDoc(doc(db, 'grupos', 'g-2'), { nombre: 'Inventado' }));
     await assertFails(

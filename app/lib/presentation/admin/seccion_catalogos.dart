@@ -58,7 +58,9 @@ class SeccionCatalogos extends ConsumerWidget {
           ),
         // Qué ofrece la sede: la coordinación, la suya; el superadministrador,
         // cualquiera.
-        if (usuario.rol == Rol.coordinador || usuario.adminGeneral)
+        if ((usuario.rol == Rol.coordinador &&
+                usuario.soloFacultades == null) ||
+            usuario.adminGeneral)
           BloqueDesplegable(
             id: 'facultades',
             icono: Icons.account_tree_outlined,

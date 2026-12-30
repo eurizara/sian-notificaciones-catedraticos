@@ -14,6 +14,7 @@ library;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import '../../core/sede_de_trabajo.dart';
+import 'repositorio_administracion.dart' show soloAmbitos;
 
 /// Límites del dominio, duplicados aquí solo para avisar antes de llamar.
 /// La fuente de verdad es el dominio de TypeScript.
@@ -97,10 +98,17 @@ class RepositorioGrupos {
   /// existiendo para el historial, y esconderlo haría creer que se borró.
   ///
   /// Con [sede], solo los de esa sede: la consulta la pide (2.0-f).
-  Stream<List<GrupoDetalle>> observarGrupos({String? sede}) {
-    final Query<Map<String, dynamic>> consulta = sede == null
-        ? _db.collection('grupos')
-        : _db.collection('grupos').where('sedeId', isEqualTo: sede);
+  /// Con [ambitos], los de esas facultades (RF-FAC-06).
+  Stream<List<GrupoDetalle>> observarGrupos({
+    String? sede,
+    List<String>? ambitos,
+  }) {
+    final Query<Map<String, dynamic>> consulta = soloAmbitos(
+      sede == null
+          ? _db.collection('grupos')
+          : _db.collection('grupos').where('sedeId', isEqualTo: sede),
+      ambitos,
+    );
     return consulta.snapshots().map((QuerySnapshot<Map<String, dynamic>> s) {
       final List<GrupoDetalle> lista = s.docs.map((
         QueryDocumentSnapshot<Map<String, dynamic>> d,
