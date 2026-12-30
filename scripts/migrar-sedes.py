@@ -21,7 +21,10 @@ comporta nada:
     propia migración lo hace constar; F2, entregas y respuestas (`hilos`)
     toman la sede de su aviso; F3, cada perfil guarda `sedesIds` y
     `sedesCoordina`, las listas que leen las reglas. También las invitaciones
-    y las plantillas (2.0.16) sin sede pasan a `bdm`.
+    y las plantillas (2.0.16) sin sede pasan a `bdm`;
+  · (2.0.17, RF-FAC-06) dice de qué facultad es cada persona, grupo,
+    invitación y aviso (`ambitos`, como `sede/facultad`). La bitácora anterior
+    no la lleva y no se le pone.
 
 Escribe por tandas de 500 (`batchWrite`), así que miles de entregas no tardan
 lo que tardarían una por una.
@@ -112,7 +115,27 @@ def campos_de_sedes(membresias):
     ids = sorted(membresias.keys())
     coordina = [s for s in ids
                 if isinstance(membresias.get(s), dict) and membresias[s].get('rol') in ('COORDINADOR', 'AUDITOR')]
-    return {'sedesIds': ids, 'sedesCoordina': coordina}
+    # RF-FAC-06 (2.0.17): `sede/facultad` de cada una, y las que coordina.
+    def claves(campo):
+        return [f'{s}/{f}' for s in ids for f in sorted((membresias.get(s) or {}).get(campo) or [])]
+    return {'sedesIds': ids, 'sedesCoordina': coordina, 'ambitos': claves('facultades'),
+            'ambitosCoordina': claves('coordina'),
+            'sedesConFacultadACargo': [s for s in ids if (membresias.get(s) or {}).get('coordina')]}
+
+
+def ambitos_de(coleccion, d, facultad_de_grupo):
+    """De qué facultades es un grupo, una invitación o un aviso (RF-FAC-06)."""
+    sede = d.get('sedeId') or SEDE_INICIAL
+    if coleccion == 'grupos':
+        ids = [d.get('facultadId')]
+    elif coleccion == 'invitaciones':
+        ids = d.get('facultades') or []
+    else:
+        destino = d.get('destinatarios') or {}
+        ids = (destino.get('facultadesIds') or [] if destino.get('modo') == 'FACULTAD'
+               else [facultad_de_grupo.get(g) for g in destino.get('gruposIds') or []] if destino.get('modo') == 'GRUPOS'
+               else [])
+    return sorted({f'{sede}/{f}' for f in ids if f})
 
 
 def sede_de_ruta(ruta, campos, sede_de_mensaje):
@@ -137,7 +160,7 @@ def planificar(*, usuarios, grupos, mensajes, existe_sede, existe_facultad,
     ops = []
     resumen = {'sede': 0, 'facultad': 0, 'usuarios': 0, 'facultad_a_perfiles': 0,
                'admin_general': 0, 'grupos': 0, 'mensajes': 0,
-               'catalogo_facultades': 0, 'listas_de_sedes': 0, 'invitaciones': 0, 'plantillas': 0,
+               'catalogo_facultades': 0, 'listas_de_sedes': 0, 'invitaciones': 0, 'plantillas': 0, 'ambitos': 0,
                'bitacora': 0, 'entregas': 0, 'hilos': 0, 'conflictos': []}
 
     if not existe_sede:
@@ -189,7 +212,7 @@ def planificar(*, usuarios, grupos, mensajes, existe_sede, existe_facultad,
                     resumen['facultad_a_perfiles'] += 1
         # F3: las listas que leen las reglas, al día con las membresías.
         listas = campos_de_sedes(membresias)
-        if d.get('sedesIds') != listas['sedesIds'] or d.get('sedesCoordina') != listas['sedesCoordina']:
+        if any(d.get(k) != v for k, v in listas.items()):
             cambios.update(listas)
             resumen['listas_de_sedes'] += 1
         if correo_admin and (d.get('correo') or '').strip().lower() == correo_admin:
@@ -200,12 +223,22 @@ def planificar(*, usuarios, grupos, mensajes, existe_sede, existe_facultad,
         if cambios:
             ops.append((f'usuarios/{uid}', cambios, True))
 
+    facultad_de_grupo = {i: d.get('facultadId') for i, d in grupos}
     for coleccion, docs in (('grupos', grupos), ('mensajes', mensajes), ('invitaciones', invitaciones),
                             ('plantillas', plantillas)):
         for doc_id, d in docs:
+            cambios = {}
             if not d.get('sedeId'):
-                ops.append((f'{coleccion}/{doc_id}', {'sedeId': SEDE_INICIAL}, True))
+                cambios['sedeId'] = SEDE_INICIAL
                 resumen[coleccion] += 1
+            # RF-FAC-06: solo lo que es de alguna facultad; sin el campo, de ninguna.
+            if coleccion != 'plantillas' and d.get('ambitos') is None:
+                ambitos = ambitos_de(coleccion, d, facultad_de_grupo)
+                if ambitos:
+                    cambios['ambitos'] = ambitos
+                    resumen['ambitos'] += 1
+            if cambios:
+                ops.append((f'{coleccion}/{doc_id}', cambios, True))
 
     # F1: la bitácora anterior a la 2.0 es de la sede inicial. Solo clasifica:
     # no cambia lo que registra, y la migración deja su propio asiento.

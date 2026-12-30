@@ -21,6 +21,8 @@ class UsuarioSesion {
     this.recibeAvisos = false,
     this.adminGeneral = false,
     this.sedes = const <String, Rol>{},
+    this.coordinaFacultades = const <String, List<String>>{},
+    this.soloFacultades,
   });
 
   final String uid;
@@ -49,6 +51,18 @@ class UsuarioSesion {
   /// en un token de antes de la 2.0: equivale a `bdm` con [rol].
   final Map<String, Rol> sedes;
 
+  /// Facultades que coordina en cada sede (RF-FAC-06, 2.0.17), de su perfil.
+  /// Aparte del rol: en esa sede es catedrático.
+  final Map<String, List<String>> coordinaFacultades;
+
+  /// Con [enSede]: si allí coordina solo unas facultades, cuáles. Nulo: su rol
+  /// vale en toda la sede. El servidor lo decide por su cuenta (`quienPide`).
+  final List<String>? soloFacultades;
+
+  /// Las claves `sede/facultad` con que se piden sus listas (`ambitos`).
+  List<String>? ambitosEn(String sede) =>
+      soloFacultades?.map((String f) => '$sede/$f').toList();
+
   /// La sede donde trabaja por omisión: la inicial si pertenece a ella, si no
   /// la primera. Es el mismo criterio que `sedePrincipal` en el servidor.
   String get sedePrincipal {
@@ -74,11 +88,27 @@ class UsuarioSesion {
   /// clases en Boca del Monte no veía el panel en Villa Nueva; y al revés, veía
   /// un panel que las reglas (2.0-f) le negarían. Lo que se ve depende de la
   /// sede donde se trabaja.
-  UsuarioSesion enSede(String sede) => UsuarioSesion(
+  ///
+  /// Quien allí es catedrático y coordina una facultad ve el panel de
+  /// coordinación, limitado a ella por [soloFacultades] (RF-FAC-06).
+  UsuarioSesion enSede(String sede) {
+    final Rol suyo = rolEn(sede);
+    final List<String> aCargo = suyo == Rol.catedratico
+        ? coordinaFacultades[sede] ?? const <String>[]
+        : const <String>[];
+    return _conRol(
+      aCargo.isEmpty ? suyo : Rol.coordinador,
+      aCargo.isEmpty ? null : aCargo,
+    );
+  }
+
+  UsuarioSesion _conRol(Rol rol, List<String>? solo) => UsuarioSesion(
     uid: uid,
     correo: correo,
     nombre: nombre,
-    rol: rolEn(sede),
+    rol: rol,
+    coordinaFacultades: coordinaFacultades,
+    soloFacultades: solo,
     activo: activo,
     puedeEmitirUrgentes: puedeEmitirUrgentes,
     puedeCrearRecurrentes: puedeCrearRecurrentes,

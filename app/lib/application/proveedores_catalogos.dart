@@ -4,6 +4,7 @@ library;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../domain/sesion.dart';
 import '../infrastructure/firebase/repositorio_catalogos.dart';
 import 'proveedores_sede.dart';
 
@@ -62,6 +63,10 @@ final nombreDeSedeProvider = FutureProvider.family<String?, String>((
 final StreamProvider<List<ElementoCatalogo>> facultadesActivasProvider =
     StreamProvider<List<ElementoCatalogo>>((Ref ref) {
       final String sede = ref.watch(sedeDeTrabajoProvider);
+      // Quien coordina solo unas facultades elige entre las suyas (RF-FAC-06).
+      final List<String>? solo = ref.watch(
+        usuarioEnSedeProvider.select((UsuarioSesion? u) => u?.soloFacultades),
+      );
       // Si no se pueden leer, no se ofrece elegir facultad: el formulario de
       // envío sigue funcionando con «todos», grupos y personas. Un error aquí
       // no puede tumbar la pantalla desde la que se avisa de una emergencia.
@@ -71,7 +76,12 @@ final StreamProvider<List<ElementoCatalogo>> facultadesActivasProvider =
             .observar()
             .map(
               (List<ElementoCatalogo> todas) =>
-                  todas.where((ElementoCatalogo f) => f.activa).toList(),
+                  todas
+                      .where(
+                        (ElementoCatalogo f) =>
+                            f.activa && (solo?.contains(f.id) ?? true),
+                      )
+                      .toList(),
             )
             .handleError((Object _) {});
       } on Object {
@@ -81,7 +91,10 @@ final StreamProvider<List<ElementoCatalogo>> facultadesActivasProvider =
 
 /// ¿Hay facultades entre las que elegir? (RF-FAC-04)
 final Provider<bool> hayFacultadesParaElegirProvider = Provider<bool>(
-  (Ref ref) => (ref.watch(facultadesActivasProvider).value?.length ?? 0) >= 2,
+  (Ref ref) =>
+      // A quien coordina una facultad siempre se le dice cuál es la suya.
+      ref.watch(ambitosDeTrabajoProvider) != null ||
+      (ref.watch(facultadesActivasProvider).value?.length ?? 0) >= 2,
 );
 
 /// Las sedes del catálogo, para la administración general.

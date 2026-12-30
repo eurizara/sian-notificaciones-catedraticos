@@ -126,6 +126,22 @@ class _SeccionMensajesState extends ConsumerState<SeccionMensajes> {
   final Set<String> _facultadesElegidas = <String>{};
   final Set<String> _gruposElegidos = <String>{};
 
+  /// Las facultades a las que se limita quien coordina solo unas (RF-FAC-06).
+  List<String>? get _solo => ref.read(usuarioEnSedeProvider)?.soloFacultades;
+
+  /// Para esa persona «Todos» no existe: su «todos» es su facultad.
+  ModoDestino get _modoReal => _modo == ModoDestino.todos && _solo != null
+      ? ModoDestino.facultades
+      : _modo;
+
+  /// Con una sola, ya va elegida.
+  Set<String> get _facultadesReales {
+    final List<String>? solo = _solo;
+    return _facultadesElegidas.isEmpty && solo != null && solo.length == 1
+        ? solo.toSet()
+        : _facultadesElegidas;
+  }
+
   /// En el orden en que se eligieron: así se leen en la confirmación.
   final Map<String, PersonaDestinataria> _personasElegidas =
       <String, PersonaDestinataria>{};
@@ -206,14 +222,14 @@ class _SeccionMensajesState extends ConsumerState<SeccionMensajes> {
     super.dispose();
   }
 
-  Destinatarios _destinatarios() => switch (_modo) {
+  Destinatarios _destinatarios() => switch (_modoReal) {
     ModoDestino.todos => const Destinatarios.todos(),
     ModoDestino.grupos => Destinatarios.grupos(_gruposElegidos.toList()),
     ModoDestino.personas => Destinatarios.individual(
       _personasElegidas.keys.toList(),
     ),
     ModoDestino.facultades => Destinatarios.facultades(
-      _facultadesElegidas.toList(),
+      _facultadesReales.toList(),
     ),
   };
 
@@ -238,7 +254,7 @@ class _SeccionMensajesState extends ConsumerState<SeccionMensajes> {
       _avisar(Textos.validacionElijePersona, tono: TonoAviso.error);
       return;
     }
-    if (_modo == ModoDestino.facultades && _facultadesElegidas.isEmpty) {
+    if (_modoReal == ModoDestino.facultades && _facultadesReales.isEmpty) {
       _avisar(Textos.validacionElijeFacultad, tono: TonoAviso.error);
       return;
     }
@@ -773,7 +789,8 @@ class _SeccionMensajesState extends ConsumerState<SeccionMensajes> {
                 const SizedBox(height: 24),
 
                 _Destinatarios(
-                  modo: _modo,
+                  modo: _modoReal,
+                  soloFacultad: _solo != null,
                   elegidos: _gruposElegidos,
                   personas: _personasElegidas,
                   alCambiarModo: (ModoDestino m) => setState(() => _modo = m),
@@ -786,7 +803,7 @@ class _SeccionMensajesState extends ConsumerState<SeccionMensajes> {
                       setState(() => _personasElegidas[p.uid] = p),
                   alQuitarPersona: (String uid) =>
                       setState(() => _personasElegidas.remove(uid)),
-                  facultades: _facultadesElegidas,
+                  facultades: _facultadesReales,
                   alAlternarFacultad: (String id) => setState(() {
                     if (!_facultadesElegidas.remove(id)) {
                       _facultadesElegidas.add(id);
@@ -910,7 +927,11 @@ class _Destinatarios extends ConsumerWidget {
     required this.alQuitarPersona,
     required this.facultades,
     required this.alAlternarFacultad,
+    this.soloFacultad = false,
   });
+
+  /// Coordina una facultad: no se le ofrece toda la sede (RF-FAC-06).
+  final bool soloFacultad;
 
   final Set<String> facultades;
   final ValueChanged<String> alAlternarFacultad;
@@ -938,11 +959,18 @@ class _Destinatarios extends ConsumerWidget {
           onChanged: (ModoDestino? v) => alCambiarModo(v ?? ModoDestino.todos),
           child: Column(
             children: <Widget>[
-              const RadioListTile<ModoDestino>(
-                value: ModoDestino.todos,
-                title: Text(Textos.destinatariosTodos),
-                contentPadding: EdgeInsets.zero,
-              ),
+              if (!soloFacultad)
+                const RadioListTile<ModoDestino>(
+                  value: ModoDestino.todos,
+                  title: Text(Textos.destinatariosTodos),
+                  contentPadding: EdgeInsets.zero,
+                )
+              else
+                const RadioListTile<ModoDestino>(
+                  value: ModoDestino.facultades,
+                  title: Text(Textos.destinatariosMiFacultad),
+                  contentPadding: EdgeInsets.zero,
+                ),
               const RadioListTile<ModoDestino>(
                 value: ModoDestino.grupos,
                 title: Text(Textos.destinatariosGrupos),
@@ -953,7 +981,7 @@ class _Destinatarios extends ConsumerWidget {
                 title: Text(Textos.destinatariosPersonas),
                 contentPadding: EdgeInsets.zero,
               ),
-              if (porFacultad)
+              if (porFacultad && !soloFacultad)
                 const RadioListTile<ModoDestino>(
                   value: ModoDestino.facultades,
                   title: Text(Textos.destinatariosFacultades),

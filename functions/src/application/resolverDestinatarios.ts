@@ -17,7 +17,8 @@
  */
 
 import { recibeAvisos } from '../domain/autorizacion';
-import { ErrorValidacion } from '../domain/errores';
+import { alcanza, exigirSoloSuyo } from '../domain/coordinacionDeFacultad';
+import { ErrorAutorizacion, ErrorValidacion } from '../domain/errores';
 import { SEDE_INICIAL, membresiasDe, sedeDelDocumento } from '../domain/sede';
 import type { Destinatarios, Rol } from '../domain/tipos';
 
@@ -107,7 +108,28 @@ export function resolverDestinatarios(
   sedeId: string = SEDE_INICIAL,
   /** Las facultades del catálogo de la sede, para el modo `FACULTAD`. */
   facultades: readonly FacultadResuelta[] = [],
+  /**
+   * Quien envía coordina solo estas facultades (RF-FAC-06). «Todos» no le
+   * corresponde, ni una facultad o un grupo de otra; una persona suelta que no
+   * sea de las suyas queda fuera, y consta. `null`: toda la sede.
+   */
+  soloFacultades: readonly string[] | null = null,
 ): ResultadoResolucion {
+  if (soloFacultades !== null) {
+    if (destinatarios.modo === 'TODOS') {
+      throw new ErrorAutorizacion('FUERA_DE_SU_FACULTAD', 'Usted coordina una facultad: elija su facultad, no toda la sede.');
+    }
+    if (destinatarios.modo === 'FACULTAD') {
+      exigirSoloSuyo(soloFacultades, destinatarios.facultadesIds ?? [], 'La facultad');
+    }
+    if (destinatarios.modo === 'GRUPOS') {
+      const pedidos = new Set(destinatarios.gruposIds ?? []);
+      for (const g of grupos.filter((x) => pedidos.has(x.id))) {
+        exigirSoloSuyo(soloFacultades, g.facultadId ? [g.facultadId] : [], 'El grupo');
+      }
+    }
+  }
+
   const porUid = new Map<string, CandidatoDestinatario>();
   for (const u of usuarios) {
     porUid.set(u.uid, u);
@@ -278,6 +300,12 @@ export function resolverDestinatarios(
       continue;
     }
 
+    // RF-FAC-06: quien coordina una facultad solo llega a su gente.
+    if (!alcanza(soloFacultades, membresia.facultades)) {
+      excluidos.push({ uid, motivo: 'FUERA_DE_LA_FACULTAD' });
+      continue;
+    }
+
     uids.push(uid);
   }
 
@@ -306,11 +334,18 @@ export function personasElegibles(
   usuarios: readonly (CandidatoDestinatario & { nombre?: string; correo?: string })[],
   autor: string,
   sedeId: string = SEDE_INICIAL,
+  soloFacultades: readonly string[] | null = null,
 ): PersonaElegible[] {
   return usuarios
     .filter((u) => {
       const m = enSede(u, sedeId);
-      return u.uid !== autor && u.activo && m !== null && recibeAvisos(m.rol, u.recibeAvisos);
+      return (
+        u.uid !== autor &&
+        u.activo &&
+        m !== null &&
+        recibeAvisos(m.rol, u.recibeAvisos) &&
+        alcanza(soloFacultades, m.facultades)
+      );
     })
     .map((u) => ({ uid: u.uid, nombre: (u.nombre ?? '').trim(), correo: (u.correo ?? '').trim() }))
     .sort((a, b) => (a.nombre || a.correo).localeCompare(b.nombre || b.correo, 'es'));

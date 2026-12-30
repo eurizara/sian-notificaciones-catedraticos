@@ -23,9 +23,11 @@ service firebase.storage {
     function esEmisor() {
       // Emite en ALGUNA de sus sedes (2.0.15), igual que en Firestore: con el
       // rol global, quien coordina solo en su segunda sede no podía adjuntar.
-      return activo() && (('sedes' in request.auth.token)
+      // O coordina una facultad (RF-FAC-06): aquí solo llega la señal del token.
+      return activo() && (request.auth.token.get('coordinaFacultad', false) == true
+        || (('sedes' in request.auth.token)
         ? request.auth.token.sedes.values().hasAny(['COORDINADOR', 'ADMINISTRADORA'])
-        : request.auth.token.get('rol', '') in ['COORDINADOR', 'ADMINISTRADORA']);
+        : request.auth.token.get('rol', '') in ['COORDINADOR', 'ADMINISTRADORA']));
     }
 
     // Adjuntos de mensaje: el emisor sube, el servidor y los usuarios del

@@ -27,6 +27,7 @@ import { recibeAvisos } from '../domain/autorizacion';
 import type { Invitacion } from '../domain/invitacion';
 import {
   SEDE_INICIAL,
+  camposDeSedes,
   membresiasDe,
   sedePrincipal,
   sedesDeMembresias,
@@ -80,6 +81,11 @@ export interface ClaimsUsuario {
    */
   readonly sedes: SedesDelToken;
   readonly adminGeneral: boolean;
+  /**
+   * Coordina alguna facultad (RF-FAC-06). Solo la señal, para las reglas de
+   * Storage, que no pueden leer el perfil; cuáles, lo dice el perfil.
+   */
+  readonly coordinaFacultad?: true;
 }
 
 export type MotivoRechazo = 'FUERA_DE_LISTA_BLANCA' | 'CUENTA_DESACTIVADA';
@@ -146,6 +152,9 @@ export function claimsDe(perfil: PerfilUsuario): ClaimsUsuario {
     recibeAvisos: recibeAvisos(perfil.rol, perfil.recibeAvisos),
     sedes: sedesDeMembresias(membresiasDe(perfil)),
     adminGeneral: perfil.adminGeneral === true,
+    ...(Object.values(membresiasDe(perfil)).some((m) => (m.coordina ?? []).length > 0)
+      ? { coordinaFacultad: true as const }
+      : {}),
   };
 }
 
@@ -288,6 +297,8 @@ export function decidirActivacion(solicitud: SolicitudActivacion): ResultadoActi
       },
       ocurridoEn: ahora,
       sedeId: invitacion.sedeId ?? SEDE_INICIAL,
+      // El perfil se escribe después que el asiento: se dicen aquí.
+      ambitos: camposDeSedes(membresiasDe(perfil)).ambitos,
     }),
   };
 }

@@ -47,7 +47,7 @@ class Plan(unittest.TestCase):
     def test_perfil_sin_membresias_recibe_la_de_omision(self):
         ops, r = plan(usuarios=[('u1', {'rol': 'COORDINADOR', 'correo': 'a@x'})])
         self.assertEqual(ops, [('usuarios/u1', {'membresias': {'bdm': {'rol': 'COORDINADOR', 'facultades': []}},
-                                                'sedesIds': ['bdm'], 'sedesCoordina': ['bdm']}, True)])
+                                                'sedesIds': ['bdm'], 'sedesCoordina': ['bdm'], 'ambitos': [], 'ambitosCoordina': [], 'sedesConFacultadACargo': []}, True)])
         self.assertEqual(r['usuarios'], 1)
 
     def test_rol_desconocido_no_da_privilegios(self):
@@ -57,18 +57,19 @@ class Plan(unittest.TestCase):
     def test_no_pisa_membresias_existentes(self):
         ya = {'otra': {'rol': 'CATEDRATICO', 'facultades': []}}
         self.assertEqual(plan(usuarios=[('u1', {'rol': 'CATEDRATICO', 'membresias': ya,
-                                                'sedesIds': ['otra'], 'sedesCoordina': []})])[0], [])
+                                                'sedesIds': ['otra'], 'sedesCoordina': [], 'ambitos': [], 'ambitosCoordina': [], 'sedesConFacultadACargo': []})])[0], [])
 
     def test_facultad_a_todos_es_idempotente(self):
         u = ('u1', {'rol': 'CATEDRATICO'})
         ops, r = plan(usuarios=[u], facultad_a_todos=True)
         self.assertEqual(ops[0][1]['membresias']['bdm']['facultades'], ['ing-sistemas'])
+        self.assertEqual(ops[0][1]['ambitos'], ['bdm/ing-sistemas'])
         ya = ('u1', {'rol': 'CATEDRATICO', **ops[0][1]})
         self.assertEqual(plan(usuarios=[ya], facultad_a_todos=True)[0], [])
 
     def test_facultad_a_todos_no_toca_a_quien_no_es_de_bdm(self):
         otra = ('u1', {'rol': 'CATEDRATICO', 'membresias': {'otra': {'rol': 'CATEDRATICO', 'facultades': []}},
-                       'sedesIds': ['otra'], 'sedesCoordina': []})
+                       'sedesIds': ['otra'], 'sedesCoordina': [], 'ambitos': [], 'ambitosCoordina': [], 'sedesConFacultadACargo': []})
         self.assertEqual(plan(usuarios=[otra], facultad_a_todos=True)[0], [])
 
     def test_mensajes_y_grupos_sin_sede(self):
@@ -80,12 +81,12 @@ class Plan(unittest.TestCase):
     def test_admin_general_por_correo(self):
         ops, r = plan(usuarios=[('u1', {'rol': 'COORDINADOR', 'correo': 'Coord@UMG.edu.gt',
                                          'membresias': {'bdm': {'rol': 'COORDINADOR', 'facultades': []}},
-                                         'sedesIds': ['bdm'], 'sedesCoordina': ['bdm']})],
+                                         'sedesIds': ['bdm'], 'sedesCoordina': ['bdm'], 'ambitos': [], 'ambitosCoordina': [], 'sedesConFacultadACargo': []})],
                       admin_general='coord@umg.edu.gt')
         self.assertEqual(ops, [('usuarios/u1', {'adminGeneral': True}, True)])
         ya = ('u1', {'correo': 'coord@umg.edu.gt', 'adminGeneral': True,
                      'membresias': {'bdm': {'rol': 'COORDINADOR', 'facultades': []}},
-                     'sedesIds': ['bdm'], 'sedesCoordina': ['bdm']})
+                     'sedesIds': ['bdm'], 'sedesCoordina': ['bdm'], 'ambitos': [], 'ambitosCoordina': [], 'sedesConFacultadACargo': []})
         self.assertEqual(plan(usuarios=[ya], admin_general='coord@umg.edu.gt')[0], [])
 
     def test_admin_general_con_correo_inexistente_no_escribe_nada(self):
@@ -140,7 +141,7 @@ class Contraer(unittest.TestCase):
                 'bdm': {'rol': 'CATEDRATICO', 'facultades': []}}
         ops, r = plan(usuarios=[('u1', {'rol': 'CATEDRATICO', 'membresias': memb})])
         self.assertEqual(ops, [('usuarios/u1', {'sedesIds': ['bdm', 'villa-nueva'],
-                                                'sedesCoordina': ['villa-nueva']}, True)])
+                                                'sedesCoordina': ['villa-nueva'], 'ambitos': [], 'ambitosCoordina': [], 'sedesConFacultadACargo': []}, True)])
         self.assertEqual(r['listas_de_sedes'], 1)
 
     def test_f1_bitacora_vieja_a_bdm_con_su_asiento(self):
@@ -184,12 +185,38 @@ class Contraer(unittest.TestCase):
     def test_es_idempotente_con_todo_completo(self):
         memb = {'bdm': {'rol': 'CATEDRATICO', 'facultades': []}}
         self.assertEqual(plan(
-            usuarios=[('u1', {'rol': 'CATEDRATICO', 'membresias': memb, 'sedesIds': ['bdm'], 'sedesCoordina': []})],
+            usuarios=[('u1', {'rol': 'CATEDRATICO', 'membresias': memb, 'sedesIds': ['bdm'], 'sedesCoordina': [], 'ambitos': [], 'ambitosCoordina': [], 'sedesConFacultadACargo': []})],
             mensajes=[('m', {'sedeId': 'bdm'})], invitaciones=[('a@x', {'sedeId': 'bdm'})],
             bitacora=[('a', {'sedeId': 'bdm'})],
             entregas=[('mensajes/m/ocurrencias/o/entregas/u1', {'sedeId': 'bdm'})],
             hilos=[('mensajes/m/hilos/u1', {'sedeId': 'bdm'})],
         )[0], [])
+
+
+class Ambitos(unittest.TestCase):
+    """RF-FAC-06 (2.0.17): de qué facultad es cada cosa."""
+
+    def test_persona_con_lo_que_tiene_y_lo_que_coordina(self):
+        memb = {'bdm': {'rol': 'CATEDRATICO', 'facultades': ['sis'], 'coordina': ['psi']}}
+        self.assertEqual(m.campos_de_sedes(memb), {
+            'sedesIds': ['bdm'], 'sedesCoordina': [], 'ambitos': ['bdm/sis'],
+            'ambitosCoordina': ['bdm/psi'], 'sedesConFacultadACargo': ['bdm']})
+
+    def test_grupo_invitacion_y_aviso(self):
+        g = [('g1', {'sedeId': 'bdm', 'facultadId': 'psi'}), ('g2', {'sedeId': 'bdm', 'facultadId': None})]
+        ops, r = plan(
+            grupos=g,
+            invitaciones=[('a@x', {'sedeId': 'villa-nueva', 'facultades': ['psi']}), ('b@x', {'sedeId': 'bdm'})],
+            mensajes=[('m1', {'sedeId': 'bdm', 'destinatarios': {'modo': 'FACULTAD', 'facultadesIds': ['sis', 'psi']}}),
+                      ('m2', {'sedeId': 'bdm', 'destinatarios': {'modo': 'GRUPOS', 'gruposIds': ['g1', 'g2']}}),
+                      ('m3', {'sedeId': 'bdm', 'destinatarios': {'modo': 'TODOS'}})])
+        self.assertEqual(dict((o[0], o[1]['ambitos']) for o in ops), {
+            'grupos/g1': ['bdm/psi'], 'mensajes/m1': ['bdm/psi', 'bdm/sis'],
+            'mensajes/m2': ['bdm/psi'], 'invitaciones/a@x': ['villa-nueva/psi']})
+        self.assertEqual(r['ambitos'], 4)
+
+    def test_no_pisa_lo_que_ya_lo_dice(self):
+        self.assertEqual(plan(grupos=[('g', {'sedeId': 'bdm', 'facultadId': 'psi', 'ambitos': ['bdm/psi']})])[0], [])
 
 
 class Escritura(unittest.TestCase):

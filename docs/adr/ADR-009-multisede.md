@@ -134,6 +134,21 @@ toca, no `token.rol`— y comprueba que el objeto sea de esa sede. Lo que vale p
 exige coordinar todas las sedes de la persona. Se prueba llamando a las funciones contra el
 emulador (`permisosPorSede.emulador.test.ts`).
 
+## 2.0.17: coordinar una facultad (RF-FAC-06, decisiones del 29 y 30/12/2026)
+
+Se pidió que una persona pueda coordinar una facultad y ser catedrática de otra **en la misma
+sede**, así que no podía ser un rol: el rol es uno por sede. Es una lista en la membresía
+(`coordina`), solo de quien allí es catedrático.
+
+- **Cerrado por omisión.** Para el sistema sigue siendo catedrática. Solo las funciones que
+  preguntan con `quienPide` la tratan como coordinación, con `soloFacultades`, y cada una lo mira.
+- **`ambitos`**: una lista de `sede/facultad` en cada documento. Las reglas de Firestore comparan
+  listas (`hasAny`), no recorren mapas, y una consulta tiene que demostrar lo que pide.
+- **El perfil, no el token**: con 15 sedes no cabría. Por eso quitar la coordinación surte efecto en
+  la llamada siguiente. Al token va solo una señal, para Storage, que no lee el perfil.
+- **La bitácora se clasifica en un solo sitio** (`escribirAsientos`), para que ninguna función pueda
+  olvidarlo. Cuesta una lectura por asiento.
+
 ## 2.0.6: catálogo único de facultades (decisión del 08/11/2026)
 
 Hasta la 2.0.5 cada sede escribía sus propias facultades: «Ingeniería en Sistemas» se creaba

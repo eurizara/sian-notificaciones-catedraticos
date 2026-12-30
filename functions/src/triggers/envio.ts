@@ -38,7 +38,6 @@ import {
   resolverDestinatarios,
 } from '../application/resolverDestinatarios';
 import { SEDE_INICIAL, enVariasSedes, sedeDelDocumento, tituloConSede } from '../domain/sede';
-import { sujetoEnSede } from '../application/sedeDeLaPeticion';
 import { leerFacultades, nombreDeSede } from '../infrastructure/sedes';
 import { LARGO_DE_ACUSE, armarSeña, cabecerasDeEnvio } from '../domain/acuse';
 import {
@@ -47,7 +46,9 @@ import {
 } from '../infrastructure/webpush';
 import { actorSistema, crearAsiento } from '../domain/bitacora';
 import { esIdentificadorDeInstalacion, esTokenMuerto } from '../domain/dispositivo';
-import { exigirPermiso, type Sujeto } from '../domain/autorizacion';
+import { exigirPermiso } from '../domain/autorizacion';
+import { ambitosDelAviso, type SujetoConAmbito } from '../domain/coordinacionDeFacultad';
+import { quienPide, rolDelActor } from '../infrastructure/quienPide';
 import { ErrorAutorizacion, ErrorDominio, esDocumentoYaExistente } from '../domain/errores';
 import {
   type Mensaje,
@@ -88,32 +89,39 @@ interface PeticionEnvio {
 }
 
 /**
- * Lee el sujeto del token y la sede en que actúa (2.0). La fuente de verdad son
- * los custom claims (RN-01), y el rol que cuenta es el que tiene EN esa sede:
- * alguien puede coordinar en una y solo dar clases en otra.
+ * Quién pide, en qué sede y hasta dónde alcanza, o el error traducido para el
+ * cliente. La fuente de verdad son los custom claims (RN-01); quien coordina
+ * solo una facultad llega con `soloFacultades` (RF-FAC-06).
  */
-function sujetoDe(
+async function sujetoOError(
   peticion: { auth?: { uid: string; token: Record<string, unknown> }; data?: unknown },
-): Sujeto & { sedeId: string } {
+): Promise<SujetoConAmbito> {
   if (!peticion.auth) {
     throw new HttpsError('unauthenticated', 'Hay que iniciar sesión.');
   }
-  return sujetoEnSede(peticion.auth, (peticion.data as { sedeId?: unknown } | undefined)?.sedeId);
-}
-
-/** El sujeto, o el error traducido para el cliente si la sede no se puede decidir. */
-function sujetoOError(
-  peticion: { auth?: { uid: string; token: Record<string, unknown> }; data?: unknown },
-): Sujeto & { sedeId: string } {
   try {
-    return sujetoDe(peticion);
+    return await quienPide(peticion.auth, (peticion.data as { sedeId?: unknown } | undefined)?.sedeId);
   } catch (e) {
     throw traducirError(e);
   }
 }
 
+/** Los grupos pedidos que existen, con su sede y su facultad. */
+export async function leerGrupos(ids: readonly string[]): Promise<GrupoResuelto[]> {
+  const documentos = await Promise.all(ids.map((id) => db.collection(RUTAS.grupos).doc(id).get()));
+  return documentos
+    .filter((d) => d.exists)
+    .map((d) => ({
+      id: d.id,
+      activo: d.get('activo') === true,
+      miembros: (d.get('miembros') as string[] | undefined) ?? [],
+      sedeId: sedeDelDocumento(d.data()),
+      facultadId: (d.get('facultadId') as string | null | undefined) ?? null,
+    }));
+}
+
 /** Lee de Firestore lo que la resolución pura necesita para decidir. */
-async function leerPadron(
+export async function leerPadron(
   destinatarios: Destinatarios,
   sedeId: string,
 ): Promise<{
@@ -139,22 +147,7 @@ async function leerPadron(
     return { usuarios, grupos: [], facultades: [] };
   }
 
-  const ids = destinatarios.gruposIds ?? [];
-  const documentos = await Promise.all(
-    ids.map((id) => db.collection(RUTAS.grupos).doc(id).get()),
-  );
-
-  const grupos: GrupoResuelto[] = documentos
-    .filter((d) => d.exists)
-    .map((d) => ({
-      id: d.id,
-      activo: d.get('activo') === true,
-      miembros: (d.get('miembros') as string[] | undefined) ?? [],
-      sedeId: sedeDelDocumento(d.data()),
-      facultadId: (d.get('facultadId') as string | null | undefined) ?? null,
-    }));
-
-  return { usuarios, grupos, facultades: [] };
+  return { usuarios, grupos: await leerGrupos(destinatarios.gruposIds ?? []), facultades: [] };
 }
 
 /**
@@ -165,7 +158,7 @@ async function leerPadron(
  * Después ya no hay vuelta atrás: RN-03 lo impide.
  */
 export const contarDestinatarios = onCall(OPCIONES_LLAMABLE, async (peticion) => {
-  const sujeto = sujetoOError(peticion);
+  const sujeto = await sujetoOError(peticion);
 
   try {
     exigirPermiso(sujeto, 'CREAR_AVISO_INFORMATIVO');
@@ -186,6 +179,7 @@ export const contarDestinatarios = onCall(OPCIONES_LLAMABLE, async (peticion) =>
       sujeto.uid,
       sujeto.sedeId,
       facultades,
+      sujeto.soloFacultades,
     );
 
     return {
@@ -211,7 +205,7 @@ export const contarDestinatarios = onCall(OPCIONES_LLAMABLE, async (peticion) =>
  * correo de quien puede recibir, con el mismo permiso que redactar.
  */
 export const personasDestinatarias = onCall(OPCIONES_LLAMABLE, async (peticion) => {
-  const sujeto = sujetoOError(peticion);
+  const sujeto = await sujetoOError(peticion);
   try {
     exigirPermiso(sujeto, 'CREAR_AVISO_INFORMATIVO');
     const instantanea = await db.collection(RUTAS.usuarios).get();
@@ -228,6 +222,7 @@ export const personasDestinatarias = onCall(OPCIONES_LLAMABLE, async (peticion) 
         })),
         sujeto.uid,
         sujeto.sedeId,
+        sujeto.soloFacultades,
       ),
     };
   } catch (e) {
@@ -243,7 +238,7 @@ export const personasDestinatarias = onCall(OPCIONES_LLAMABLE, async (peticion) 
  * RN-03 quiere evitar. Aquí, o hay mensaje con entregas, o no hay nada.
  */
 export const enviarInmediato = onCall(OPCIONES_LLAMABLE, async (peticion) => {
-  const sujeto = sujetoOError(peticion);
+  const sujeto = await sujetoOError(peticion);
   const datos = peticion.data as PeticionEnvio;
   const correo = (peticion.auth?.token.email as string | undefined) ?? '';
 
@@ -303,6 +298,7 @@ export const enviarInmediato = onCall(OPCIONES_LLAMABLE, async (peticion) => {
       sujeto.uid,
       sujeto.sedeId,
       facultades,
+      sujeto.soloFacultades,
     );
 
     if (resolucion.uids.length === 0) {
@@ -326,6 +322,13 @@ export const enviarInmediato = onCall(OPCIONES_LLAMABLE, async (peticion) => {
       ...mensaje,
       // La sede del aviso es la de quien lo envía (RF-SED-01).
       sedeId: sujeto.sedeId,
+      // De qué facultades es, para quien coordina una (RF-FAC-06).
+      ambitos: ambitosDelAviso({
+        sedeId: sujeto.sedeId,
+        destinatarios,
+        facultadesDeLosGrupos: grupos.map((g) => g.facultadId),
+        soloFacultades: sujeto.soloFacultades,
+      }),
       creadoEn: aTimestamp(mensaje.creadoEn),
       estado: 'EN_ENVIO',
       // El nombre viaja CON el mensaje: el receptor no puede leer `usuarios`,
@@ -358,7 +361,7 @@ export const enviarInmediato = onCall(OPCIONES_LLAMABLE, async (peticion) => {
     await escribirAsiento(
       crearAsiento({
         tipo: 'MENSAJE_CREADO',
-        actor: { uid: sujeto.uid, correo, rol: sujeto.rol },
+        actor: { uid: sujeto.uid, correo, rol: rolDelActor(sujeto) },
         entidad: 'MENSAJE',
         entidadId: refMensaje.id,
         resumen: `${tipo === 'URGENTE' ? 'Alerta urgente' : 'Aviso'} «${mensaje.titulo}» para ${resolucion.uids.length} destinatarios`,
@@ -386,7 +389,7 @@ export const enviarInmediato = onCall(OPCIONES_LLAMABLE, async (peticion) => {
     await escribirAsiento(
       crearAsiento({
         tipo: 'ENVIO_COMPLETADO',
-        actor: { uid: sujeto.uid, correo, rol: sujeto.rol },
+        actor: { uid: sujeto.uid, correo, rol: rolDelActor(sujeto) },
         entidad: 'MENSAJE',
         entidadId: refMensaje.id,
         resumen: `«${mensaje.titulo}» entregado a ${entregados} de ${resolucion.uids.length}${fallidos > 0 ? `, ${fallidos} sin entregar` : ''}`,
@@ -976,6 +979,8 @@ export async function despacharMensaje(
     doc.get('creadoPor') as string | undefined ?? null,
     sedeId,
     facultades,
+    // Lo programó quien coordina una facultad: el límite sigue al salir.
+    (doc.get('soloFacultades') as string[] | undefined) ?? null,
   );
 
   if (resolucion.uids.length === 0) {

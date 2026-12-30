@@ -332,7 +332,11 @@ class _VersionesState extends ConsumerState<_Versiones> {
     final int reemplazados = widget.clasificacion.reemplazados;
     // Con el rol en la sede de trabajo (2.0.13).
     final UsuarioSesion? usuario = ref.watch(usuarioEnSedeProvider);
-    final bool puedeRetirar = usuario?.rol.administraUsuarios ?? false;
+    // Retirar un aparato es de la cuenta: no de quien coordina una facultad.
+    final bool puedeRetirar =
+        usuario != null &&
+        usuario.rol.administraUsuarios &&
+        usuario.soloFacultades == null;
     final bool puedeRecordar = usuario?.rol.esEmisor ?? false;
 
     return Column(

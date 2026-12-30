@@ -2,21 +2,88 @@
  * SIAN — Repositorios sobre Firestore (patrón Repository, documento 02, §3).
  */
 
+import { logger } from 'firebase-functions/v2';
+import type { DocumentReference, DocumentSnapshot } from 'firebase-admin/firestore';
+
 import type { PerfilUsuario } from '../application/activarSesion';
 import type { AsientoBitacora } from '../domain/bitacora';
 import { decidirCarga, type Invitacion } from '../domain/invitacion';
 import type { Rol } from '../domain/tipos';
 import { DOC_CONFIGURACION, FieldValue, RUTAS, aTimestamp, db } from './firebase';
-import { camposDeSedes, membresiasDe, sedeDelDocumento, type Membresias } from '../domain/sede';
+import { esSoloSuyo } from '../domain/coordinacionDeFacultad';
+import { SEDE_INICIAL, ambito, camposDeSedes, membresiasDe, sedeDelDocumento, type Membresias } from '../domain/sede';
 
 // ---------------------------------------------------------------------------
 // Bitácora — RF-BIT-01, RF-BIT-02, RF-BIT-03
 // ---------------------------------------------------------------------------
 
 export async function escribirAsiento(asiento: AsientoBitacora): Promise<void> {
-  await db.collection(RUTAS.bitacora).add({
-    ...asiento,
-    ocurridoEn: aTimestamp(asiento.ocurridoEn),
+  await escribirAsientos([asiento]);
+}
+
+/** El documento del que se saca de qué facultades es un asiento. */
+function fuenteDeAmbitos(a: AsientoBitacora): DocumentReference | null {
+  const partes = a.entidadId.split('/');
+  const enDatos = a.datos.uid;
+  switch (a.entidad) {
+    case 'USUARIO':
+    case 'SESION':
+      return db.collection(RUTAS.usuarios).doc(a.entidadId);
+    case 'DISPOSITIVO':
+      return db.collection(RUTAS.usuarios).doc(typeof enDatos === 'string' && enDatos !== '' ? enDatos : a.entidadId);
+    case 'ENTREGA':
+      // `mensaje/uid`: de la persona que confirmó.
+      return db.collection(RUTAS.usuarios).doc(partes[partes.length - 1] ?? a.entidadId);
+    case 'GRUPO':
+      return db.collection(RUTAS.grupos).doc(a.entidadId);
+    case 'MENSAJE':
+      return db.collection(RUTAS.mensajes).doc(partes[0] ?? a.entidadId);
+    case 'INVITACION':
+      return db.collection(RUTAS.invitaciones).doc(a.entidadId);
+    default:
+      return null;
+  }
+}
+
+/**
+ * Pone en cada asiento de qué facultades es (RF-FAC-06): las de la persona, el
+ * grupo o el aviso del que habla, en la sede del asiento. Se hace en este único
+ * sitio para que ninguna función tenga que acordarse. Si no se pudiera leer, el
+ * asiento se escribe igual, sin facultad: registrar va antes que clasificar.
+ */
+async function conAmbitos(asientos: readonly AsientoBitacora[]): Promise<AsientoBitacora[]> {
+  const fuentes = asientos.map((a) => {
+    try {
+      return a.ambitos === undefined ? fuenteDeAmbitos(a) : null;
+    } catch {
+      return null; // Un identificador que no sirve como ruta.
+    }
+  });
+  const unicas = new Map(fuentes.filter((f): f is DocumentReference => f !== null).map((f) => [f.path, f]));
+  const leidos = new Map<string, DocumentSnapshot>();
+  if (unicas.size > 0) {
+    try {
+      for (const d of await db.getAll(...unicas.values())) {
+        leidos.set(d.ref.path, d);
+      }
+    } catch (e) {
+      logger.warn('No se pudo saber de qué facultad es un asiento', { error: String(e) });
+    }
+  }
+  return asientos.map((a, i) => {
+    if (a.ambitos !== undefined) {
+      return a;
+    }
+    const d = leidos.get(fuentes[i]?.path ?? '');
+    const sede = a.sedeId ?? '';
+    const crudos = d?.get('ambitos') as unknown;
+    const facultad = d?.get('facultadId') as unknown;
+    const ambitos = Array.isArray(crudos)
+      ? crudos.filter((x): x is string => typeof x === 'string' && x.startsWith(`${sede}/`))
+      : typeof facultad === 'string' && facultad !== ''
+        ? [ambito(sede, facultad)]
+        : [];
+    return { ...a, ambitos };
   });
 }
 
@@ -32,7 +99,7 @@ export async function escribirAsientos(asientos: readonly AsientoBitacora[]): Pr
     return;
   }
   const lote = db.batch();
-  for (const asiento of asientos) {
+  for (const asiento of await conAmbitos(asientos)) {
     lote.create(db.collection(RUTAS.bitacora).doc(), {
       ...asiento,
       ocurridoEn: aTimestamp(asiento.ocurridoEn),
@@ -72,7 +139,7 @@ export interface ResultadoGuardado {
   readonly actualizadas: readonly string[];
   /** Estaban y ya entraron. **No se tocan**: ver la nota de abajo. */
   readonly yaEntraron: readonly string[];
-  /** Tienen una invitación pendiente de otra sede. **No se tocan** (2.0.15). */
+  /** Tienen una invitación pendiente de otra sede, o de otra facultad. **No se tocan** (2.0.15). */
   readonly deOtraSede: readonly string[];
 }
 
@@ -112,6 +179,8 @@ export interface ResultadoGuardado {
  */
 export async function guardarInvitaciones(
   invitaciones: readonly Invitacion[],
+  /** Quien invita coordina solo estas facultades: no pisa las de otras. */
+  soloFacultades: readonly string[] | null = null,
 ): Promise<ResultadoGuardado> {
   if (invitaciones.length === 0) {
     return { creadas: [], actualizadas: [], yaEntraron: [], deOtraSede: [] };
@@ -137,7 +206,10 @@ export async function guardarInvitaciones(
     const destino = decidirCarga({
       existe: actual.exists,
       consumida: actual.get('consumida') === true,
-      deOtraSede: actual.exists && sedeDelDocumento(actual.data()) !== sedeDelDocumento({ sedeId: i.sedeId }),
+      deOtraSede:
+        actual.exists &&
+        (sedeDelDocumento(actual.data()) !== sedeDelDocumento({ sedeId: i.sedeId }) ||
+          !esSoloSuyo(soloFacultades, (actual.get('facultades') as string[] | undefined) ?? [])),
     });
 
     if (destino === 'DE_OTRA_SEDE') {
@@ -155,7 +227,12 @@ export async function guardarInvitaciones(
         rolAsignado: i.rolAsignado,
         nombre: i.nombre,
         ...(i.sedeId === undefined ? {} : { sedeId: i.sedeId }),
-        ...(i.facultades === undefined ? {} : { facultades: [...i.facultades] }),
+        ...(i.facultades === undefined
+          ? {}
+          : {
+              facultades: [...i.facultades],
+              ambitos: i.facultades.map((f) => ambito(i.sedeId ?? SEDE_INICIAL, f)),
+            }),
         consumida: false,
         creadaPor: i.creadaPor,
         creadaEn: aTimestamp(i.creadaEn),
@@ -171,7 +248,12 @@ export async function guardarInvitaciones(
         rolAsignado: i.rolAsignado,
         nombre: i.nombre,
         ...(i.sedeId === undefined ? {} : { sedeId: i.sedeId }),
-        ...(i.facultades === undefined ? {} : { facultades: [...i.facultades] }),
+        ...(i.facultades === undefined
+          ? {}
+          : {
+              facultades: [...i.facultades],
+              ambitos: i.facultades.map((f) => ambito(i.sedeId ?? SEDE_INICIAL, f)),
+            }),
         creadaPor: i.creadaPor,
         creadaEn: aTimestamp(i.creadaEn),
       },
@@ -191,10 +273,19 @@ export async function marcarInvitacionConsumida(correo: string, uid: string): Pr
   );
 }
 
-/** La sede de una invitación, o `null` si no existe (2.0.15). */
-export async function sedeDeLaInvitacion(correo: string): Promise<string | null> {
+/** De qué sede y facultades es una invitación, o `null` si no existe (2.0.15). */
+export async function lugarDeLaInvitacion(correo: string): Promise<{ sedeId: string; facultades: string[] } | null> {
   const d = await db.collection(RUTAS.invitaciones).doc(correo).get();
-  return d.exists ? sedeDelDocumento(d.data()) : null;
+  return d.exists
+    ? { sedeId: sedeDelDocumento(d.data()), facultades: (d.get('facultades') as string[] | undefined) ?? [] }
+    : null;
+}
+
+/** Quién entró con ese correo, o `null`. */
+export async function buscarPerfilPorCorreo(correo: string): Promise<PerfilUsuario | null> {
+  const r = await db.collection(RUTAS.usuarios).where('correo', '==', correo).limit(1).get();
+  const d = r.docs[0];
+  return d === undefined ? null : buscarPerfil(d.id);
 }
 
 export async function eliminarInvitacion(correo: string): Promise<void> {

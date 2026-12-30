@@ -34,6 +34,7 @@ import {
   sedesDelToken,
   sinSede,
   tituloConSede,
+  type Membresia,
 } from '../../src/domain/sede';
 
 describe('membresiasDe: un perfil de antes de la 2.0 es de la sede inicial', () => {
@@ -241,14 +242,21 @@ describe('claims de la 2.0', () => {
   });
 
   it('con el máximo de sedes, los claims siguen cabiendo en el token (1000 bytes)', () => {
-    const membresias: Record<string, { rol: 'ADMINISTRADORA'; facultades: string[] }> = {};
+    const membresias: Record<string, Membresia> = {};
     for (let i = 0; i < MAXIMO_DE_SEDES; i++) {
       membresias[`sede-de-nombre-largo-${String(i).padStart(2, '0')}`] = {
         rol: 'ADMINISTRADORA',
         facultades: ['una', 'otra'],
       };
     }
+    // RF-FAC-06: en el token va solo la señal, no qué facultades coordina.
+    membresias['sede-de-nombre-largo-00'] = {
+      rol: 'CATEDRATICO',
+      facultades: ['una'],
+      coordina: ['una', 'otra', 'tercera'],
+    };
     const c = claimsDe({ ...base, puedeEmitirUrgentes: true, puedeCrearRecurrentes: true, membresias });
+    expect(c.coordinaFacultad).toBe(true);
     expect(Buffer.byteLength(JSON.stringify(c), 'utf8')).toBeLessThan(1000);
   });
 
@@ -560,11 +568,17 @@ describe('2.0-f (F3) · las listas de sedes que leen las reglas', () => {
         otra: { rol: 'AUDITOR', facultades: [] },
         cuarta: { rol: 'ADMINISTRADORA', facultades: [] },
       }),
-    ).toEqual({ sedesIds: ['bdm', 'cuarta', 'otra', 'villa-nueva'], sedesCoordina: ['otra', 'villa-nueva'] });
+    ).toEqual({
+      sedesIds: ['bdm', 'cuarta', 'otra', 'villa-nueva'],
+      sedesCoordina: ['otra', 'villa-nueva'],
+      ambitos: ['bdm/ing-sistemas'],
+      ambitosCoordina: [],
+      sedesConFacultadACargo: [],
+    });
   });
 
   it('un catedrático no coordina ninguna', () => {
-    expect(camposDeSedes({ bdm: { rol: 'CATEDRATICO', facultades: [] } })).toEqual({
+    expect(camposDeSedes({ bdm: { rol: 'CATEDRATICO', facultades: [] } })).toMatchObject({
       sedesIds: ['bdm'],
       sedesCoordina: [],
     });

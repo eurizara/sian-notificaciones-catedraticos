@@ -20,6 +20,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../application/proveedores_grupos.dart';
+import '../../application/proveedores_sede.dart';
 import '../../infrastructure/firebase/repositorio_grupos.dart';
 import '../shared/tema.dart';
 import '../shared/textos.dart';
@@ -242,7 +243,12 @@ class _EditorGrupoState extends ConsumerState<EditorGrupo> {
   late final Set<String> _elegidos = <String>{...?widget.grupo?.miembros};
 
   /// La facultad del grupo (2.0, RF-FAC-03). Solo se pregunta con dos o más.
-  late String? _facultad = widget.grupo?.facultadId;
+  /// Quien coordina una facultad arma los grupos en la suya (RF-FAC-06).
+  late String? _facultad = widget.grupo?.facultadId ?? _solo?.first;
+
+  late final List<String>? _solo = ref
+      .read(usuarioEnSedeProvider)
+      ?.soloFacultades;
 
   final TextEditingController _busqueda = TextEditingController();
   bool _guardando = false;
@@ -398,9 +404,10 @@ class _EditorGrupoState extends ConsumerState<EditorGrupo> {
                   border: OutlineInputBorder(),
                 ),
                 items: <DropdownMenuItem<String?>>[
-                  const DropdownMenuItem<String?>(
-                    child: Text(Textos.grupoSinFacultad),
-                  ),
+                  if (_solo == null)
+                    const DropdownMenuItem<String?>(
+                      child: Text(Textos.grupoSinFacultad),
+                    ),
                   for (final ElementoCatalogo f
                       in ref.watch(facultadesActivasProvider).value ??
                           const <ElementoCatalogo>[])

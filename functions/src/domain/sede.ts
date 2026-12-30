@@ -45,6 +45,13 @@ export interface Membresia {
   readonly rol: Rol;
   /** Identificadores de facultad dentro de esa sede. Puede estar vacía. */
   readonly facultades: readonly string[];
+  /**
+   * Facultades de esa sede que COORDINA (RF-FAC-06, 2.0.17). Solo la lleva
+   * quien allí es catedrático: con otro rol ya manda ese rol en toda la sede.
+   * Es independiente de `facultades`: se puede coordinar una y dar clases en
+   * otra. Ausente si no coordina ninguna.
+   */
+  readonly coordina?: readonly string[];
 }
 
 /** `sedeId` → membresía. */
@@ -91,6 +98,7 @@ export function membresiasDe(perfil: { readonly rol: Rol; readonly membresias?: 
         facultades: Array.isArray(facultades)
           ? [...new Set(facultades.filter(esIdDeFacultad))].sort()
           : [],
+        ...coordinaSi(rol, (valor as { coordina?: unknown }).coordina),
       };
     }
   }
@@ -98,6 +106,15 @@ export function membresiasDe(perfil: { readonly rol: Rol; readonly membresias?: 
     return validas;
   }
   return { [SEDE_INICIAL]: { rol: perfil.rol, facultades: [] } };
+}
+
+/** `{ coordina }` si con ese rol tiene sentido y hay alguna; si no, nada. */
+function coordinaSi(rol: Rol, coordina: unknown): { coordina?: readonly string[] } {
+  if (rol !== 'CATEDRATICO' || !Array.isArray(coordina)) {
+    return {};
+  }
+  const ids = [...new Set(coordina.filter(esIdDeFacultad))].sort();
+  return ids.length === 0 ? {} : { coordina: ids };
 }
 
 /** Lo que va al token: una entrada por sede, en orden estable. */
@@ -207,7 +224,8 @@ export function conRolEnSede(
   const previa = actuales[sedeId];
   const nuevas: Record<string, Membresia> = {
     ...actuales,
-    [sedeId]: { rol, facultades: previa?.facultades ?? [] },
+    // Con un rol de sede deja de hacer falta coordinar una facultad.
+    [sedeId]: { rol, facultades: previa?.facultades ?? [], ...coordinaSi(rol, previa?.coordina) },
   };
   if (Object.keys(nuevas).length > MAXIMO_DE_SEDES) {
     throw new ErrorValidacion(
@@ -250,8 +268,55 @@ export function conFacultadesEnSede(
   }
   return {
     ...actuales,
-    [sedeId]: { rol: membresia.rol, facultades: [...new Set(facultades)].sort() },
+    [sedeId]: { ...membresia, facultades: [...new Set(facultades)].sort() },
   };
+}
+
+/**
+ * Las facultades que alguien coordina en una sede (RF-FAC-06): reemplaza la
+ * lista. Tienen que ofrecerse en la sede, y la persona ser catedrática allí:
+ * quien ya coordina la sede no lo necesita, y a quien administra o audita le
+ * cambiaría el alcance sin que se viera.
+ */
+export function conCoordinacionEnSede(
+  perfil: { readonly rol: Rol; readonly membresias?: unknown },
+  sedeId: string,
+  coordina: unknown,
+  catalogo: readonly { readonly id: string; readonly activa: boolean }[],
+): Membresias {
+  const actuales = membresiasDe(perfil);
+  const membresia = actuales[sedeId];
+  if (membresia === undefined) {
+    throw new ErrorValidacion('NO_PERTENECE_A_LA_SEDE', 'Esa persona no pertenece a esta sede.');
+  }
+  if (!Array.isArray(coordina) || !coordina.every(esIdDeFacultad)) {
+    throw new ErrorValidacion('FACULTADES_INVALIDAS', 'La lista de facultades no es válida.');
+  }
+  if (coordina.length > 0 && membresia.rol !== 'CATEDRATICO') {
+    throw new ErrorValidacion(
+      'YA_TIENE_ROL_DE_SEDE',
+      'Esa persona ya tiene un rol en toda la sede. Para que coordine solo una facultad, cámbiele primero el rol a Catedrático.',
+    );
+  }
+  const activas = new Set(catalogo.filter((f) => f.activa).map((f) => f.id));
+  const ajena = coordina.find((f) => !activas.has(f));
+  if (ajena !== undefined) {
+    throw new ErrorValidacion('FACULTAD_INEXISTENTE', `La facultad «${ajena}» no se ofrece en esta sede.`, {
+      facultadId: ajena,
+    });
+  }
+  return {
+    ...actuales,
+    [sedeId]: { rol: membresia.rol, facultades: membresia.facultades, ...coordinaSi(membresia.rol, coordina) },
+  };
+}
+
+/**
+ * Una facultad EN una sede, en una sola clave: `bdm/psicologia`. Psicología de
+ * Villa Nueva es otra cosa, y las reglas comparan listas, no mapas.
+ */
+export function ambito(sedeId: string, facultadId: string): string {
+  return `${sedeId}/${facultadId}`;
 }
 
 /**
@@ -459,14 +524,26 @@ export function exigirQueNadieQuedeSinSede(
  * Va en el perfil y no en el token: con quince sedes de nombre largo, el token
  * pasaría de los 1000 bytes que admite Firebase.
  */
-export function camposDeSedes(membresias: Membresias): { sedesIds: string[]; sedesCoordina: string[] } {
+export function camposDeSedes(membresias: Membresias): {
+  sedesIds: string[];
+  sedesCoordina: string[];
+  ambitos: string[];
+  ambitosCoordina: string[];
+  sedesConFacultadACargo: string[];
+} {
   const ids = Object.keys(membresias).sort();
+  const claves = (lista: (m: Membresia) => readonly string[]): string[] =>
+    ids.flatMap((s) => lista(membresias[s] as Membresia).map((f) => ambito(s, f)));
   return {
     sedesIds: ids,
     sedesCoordina: ids.filter((s) => {
       const rol = membresias[s]?.rol;
       return rol === 'COORDINADOR' || rol === 'AUDITOR';
     }),
+    // RF-FAC-06 (2.0.17): a qué facultades pertenece y cuáles coordina.
+    ambitos: claves((m) => m.facultades),
+    ambitosCoordina: claves((m) => m.coordina ?? []),
+    sedesConFacultadACargo: ids.filter((s) => (membresias[s]?.coordina ?? []).length > 0),
   };
 }
 

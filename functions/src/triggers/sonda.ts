@@ -45,7 +45,7 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { logger } from 'firebase-functions/v2';
 import { getMessaging, type TokenMessage } from 'firebase-admin/messaging';
 
-import { exigirPermiso, recibeAvisos, type Sujeto } from '../domain/autorizacion';
+import { exigirPermiso, recibeAvisos, type Permiso, type Sujeto } from '../domain/autorizacion';
 import {
   decidirSobreDispositivo,
   type DecisionDeSonda,
@@ -65,6 +65,8 @@ import type { Rol } from '../domain/tipos';
 import { fallosDeLasUltimas24Horas, olvidarFallosViejos } from './fallos';
 import { OPCIONES_LLAMABLE, RUTAS, db } from '../infrastructure/firebase';
 import { escribirAsiento } from '../infrastructure/repositorios';
+import { esDeSuGente } from '../domain/coordinacionDeFacultad';
+import { quienPide } from '../infrastructure/quienPide';
 import { rolDelPerfilEnSede, sujetoEnSede } from '../application/sedeDeLaPeticion';
 
 const ZONA_INSTITUCIONAL = 'America/Guatemala';
@@ -455,6 +457,15 @@ interface FilaDeAtencion {
   readonly versionApp: string;
 }
 
+/** `exigirPermiso`, con el rechazo como lo entiende la app y no como «internal». */
+function exigirOError(sujeto: Sujeto, permiso: Permiso): void {
+  try {
+    exigirPermiso(sujeto, permiso);
+  } catch (e) {
+    throw new HttpsError('permission-denied', e instanceof Error ? e.message : 'No tienes permiso para esta operación.');
+  }
+}
+
 /** Quién pide y en qué sede (2.0): Alcance enseña solo a la gente de esa sede. */
 function sujetoDe(peticion: {
   auth?: { uid: string; token: Record<string, unknown> };
@@ -496,10 +507,13 @@ function sujetoDe(peticion: {
 const memoriaDeValidacion = new Map<string, { muerto: boolean; en: number }>();
 
 export const dispositivosQueNecesitanAtencion = onCall(OPCIONES_LLAMABLE, async (peticion) => {
-  const sujeto = sujetoDe(peticion);
+  if (!peticion.auth) {
+    throw new HttpsError('unauthenticated', 'Hay que iniciar sesión.');
+  }
+  const sujeto = await quienPide(peticion.auth, sujetoDe(peticion).sedeId);
   // Quien puede ver esto es quien puede hacer algo con ello: los mismos que
   // emiten avisos. Es información sobre terceros y no se reparte de más.
-  exigirPermiso(sujeto, 'CREAR_AVISO_INFORMATIVO');
+  exigirOError(sujeto, 'CREAR_AVISO_INFORMATIVO');
 
   const ahora = new Date();
   const [usuarios, dispositivos] = await Promise.all([
@@ -545,7 +559,12 @@ export const dispositivosQueNecesitanAtencion = onCall(OPCIONES_LLAMABLE, async 
       return false;
     }
     const rolAqui = rolDelPerfilEnSede(d.data() ?? {}, sujeto.sedeId);
-    return rolAqui !== null && recibeAvisos(rolAqui, d.get('recibeAvisos') as boolean | undefined);
+    return (
+      rolAqui !== null &&
+      recibeAvisos(rolAqui, d.get('recibeAvisos') as boolean | undefined) &&
+      // Quien coordina una facultad, solo su gente (RF-FAC-06).
+      esDeSuGente(sujeto.soloFacultades, { rol: rolAqui, membresias: d.get('membresias') }, sujeto.sedeId)
+    );
   };
 
   const filas: FilaDeAtencion[] = [];
@@ -650,7 +669,7 @@ export const dispositivosQueNecesitanAtencion = onCall(OPCIONES_LLAMABLE, async 
  */
 export const retirarDispositivo = onCall(OPCIONES_LLAMABLE, async (peticion) => {
   const sujeto = sujetoDe(peticion);
-  exigirPermiso(sujeto, 'ADMINISTRAR_USUARIOS');
+  exigirOError(sujeto, 'ADMINISTRAR_USUARIOS');
 
   const datos = (peticion.data ?? {}) as { uid?: unknown; dispositivoId?: unknown; nota?: unknown };
   const valido = (v: unknown): v is string =>

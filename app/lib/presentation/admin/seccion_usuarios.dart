@@ -29,7 +29,10 @@ final invitacionesProvider = StreamProvider<List<InvitacionVista>>((Ref ref) {
   final String sede = ref.watch(sedeDeTrabajoProvider);
   return ref
       .watch(repositorioAdminProvider)
-      .observarInvitaciones(sede: sede)
+      .observarInvitaciones(
+        sede: sede,
+        ambitos: ref.watch(ambitosDeTrabajoProvider),
+      )
       .map(
         (List<InvitacionVista> todas) =>
             todas.where((InvitacionVista i) => i.sedeId == sede).toList(),
@@ -42,7 +45,7 @@ final usuariosProvider = StreamProvider<List<UsuarioVista>>((Ref ref) {
   final String sede = ref.watch(sedeDeTrabajoProvider);
   return ref
       .watch(repositorioAdminProvider)
-      .observarUsuarios(sede: sede)
+      .observarUsuarios(sede: sede, ambitos: ref.watch(ambitosDeTrabajoProvider))
       .map(
         (List<UsuarioVista> todos) =>
             todos.where((UsuarioVista u) => u.perteneceA(sede)).toList(),
@@ -183,8 +186,12 @@ class _Invitaciones extends ConsumerWidget {
     final TextEditingController csv = TextEditingController();
     String rol = 'CATEDRATICO';
     bool masiva = false;
+    // Quien coordina una facultad solo invita catedráticos a la suya.
+    final List<String>? solo = ref.read(usuarioEnSedeProvider)?.soloFacultades;
     // 2.0.1: entra en la sede de trabajo, y con las facultades que se elijan.
-    final Set<String> facultades = <String>{};
+    final Set<String> facultades = <String>{
+      if (solo != null && solo.length == 1) solo.first,
+    };
     final List<ElementoCatalogo> catalogo =
         ref.read(facultadesActivasProvider).value ?? const <ElementoCatalogo>[];
 
@@ -232,36 +239,41 @@ class _Invitaciones extends ConsumerWidget {
                         border: OutlineInputBorder(),
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: rol,
-                      decoration: const InputDecoration(
-                        labelText: Textos.etiquetaRol,
-                        border: OutlineInputBorder(),
+                    if (solo == null) ...<Widget>[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: rol,
+                        decoration: const InputDecoration(
+                          labelText: Textos.etiquetaRol,
+                          border: OutlineInputBorder(),
+                        ),
+                        items: const <DropdownMenuItem<String>>[
+                          DropdownMenuItem<String>(
+                            value: 'CATEDRATICO',
+                            child: Text('Catedrático'),
+                          ),
+                          DropdownMenuItem<String>(
+                            value: 'ADMINISTRADORA',
+                            child: Text('Administradora Académica'),
+                          ),
+                          DropdownMenuItem<String>(
+                            value: 'AUDITOR',
+                            child: Text('Auditor'),
+                          ),
+                          DropdownMenuItem<String>(
+                            value: 'COORDINADOR',
+                            child: Text('Coordinador Académico'),
+                          ),
+                        ],
+                        onChanged: (String? v) => recargar(() => rol = v ?? rol),
                       ),
-                      items: const <DropdownMenuItem<String>>[
-                        DropdownMenuItem<String>(
-                          value: 'CATEDRATICO',
-                          child: Text('Catedrático'),
-                        ),
-                        DropdownMenuItem<String>(
-                          value: 'ADMINISTRADORA',
-                          child: Text('Administradora Académica'),
-                        ),
-                        DropdownMenuItem<String>(
-                          value: 'AUDITOR',
-                          child: Text('Auditor'),
-                        ),
-                        DropdownMenuItem<String>(
-                          value: 'COORDINADOR',
-                          child: Text('Coordinador Académico'),
-                        ),
-                      ],
-                      onChanged: (String? v) => recargar(() => rol = v ?? rol),
-                    ),
+                    ] else ...<Widget>[
+                      const SizedBox(height: 12),
+                      const Text(Textos.invitarAMiFacultad),
+                    ],
                     if (catalogo.isNotEmpty) ...<Widget>[
                       const SizedBox(height: 12),
-                      const Text(Textos.invitarFacultades),
+                      if (solo == null) const Text(Textos.invitarFacultades),
                       Wrap(
                         spacing: 8,
                         children: <Widget>[
@@ -280,6 +292,24 @@ class _Invitaciones extends ConsumerWidget {
                     ],
                   ] else ...<Widget>[
                     const Text(Textos.ayudaCsv),
+                    if (solo != null && solo.length > 1) ...<Widget>[
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        children: <Widget>[
+                          for (final ElementoCatalogo f in catalogo)
+                            FilterChip(
+                              label: Text(f.nombre),
+                              selected: facultades.contains(f.id),
+                              onSelected: (bool v) => recargar(
+                                () => v
+                                    ? facultades.add(f.id)
+                                    : facultades.remove(f.id),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     TextField(
                       controller: csv,
@@ -317,7 +347,10 @@ class _Invitaciones extends ConsumerWidget {
     final RepositorioAdministracion repo = ref.read(repositorioAdminProvider);
     try {
       final ResultadoCarga r = masiva
-          ? await repo.cargarCsv(csv.text)
+          ? await repo.cargarCsv(
+              csv.text,
+              facultades: solo == null ? null : facultades.toList(),
+            )
           : await repo.crearInvitacion(
               correo: correo.text,
               rol: rol,
@@ -338,6 +371,7 @@ class _Invitaciones extends ConsumerWidget {
         yaEntraron: r.yaEntraron.length,
         rechazadas: r.rechazadas.length,
         deOtraSede: r.deOtraSede.length,
+        agregadas: r.agregadas.length,
       );
 
       final bool hayDetalle =
@@ -590,6 +624,21 @@ class _FilaUsuario extends ConsumerWidget {
         ),
       ),
     );
+    // RF-FAC-06: quien coordina una facultad ve a su gente y le agrega o quita
+    // la facultad. El rol y la cuenta son de la sede.
+    if (ref.watch(ambitosDeTrabajoProvider) != null) {
+      return Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        child: ExpansionTile(
+          leading: const Icon(Icons.person_outline),
+          title: Text(usuario.nombre.isEmpty ? usuario.correo : usuario.nombre),
+          subtitle: Text('${usuario.correo} · ${Textos.nombreDeRol(rol)}'),
+          children: <Widget>[
+            _FacultadesDeLaPersona(usuario: usuario, sede: sede),
+          ],
+        ),
+      );
+    }
     if (!deEstaSede) {
       return Card(
         margin: const EdgeInsets.only(bottom: 8),
@@ -654,6 +703,8 @@ class _FilaUsuario extends ConsumerWidget {
           // Solo tienen sentido para quien emite.
           // RF-FAC-01: a qué facultades de la sede pertenece.
           if (porFacultad) _FacultadesDeLaPersona(usuario: usuario, sede: sede),
+          if (porFacultad && rol == 'CATEDRATICO')
+            _CoordinaFacultad(usuario: usuario, sede: sede),
           // RF-SED-02: en qué sedes está, con qué rol en cada una. Solo el
           // superadministrador: la coordinación no pone a nadie en otra sede.
           if (adminGeneral) filaSedes,
@@ -788,12 +839,62 @@ class _FacultadesDeLaPersona extends ConsumerWidget {
   }
 }
 
+/// Qué facultades coordina (RF-FAC-06). Solo para quien en la sede es
+/// catedrático: con otro rol, ese rol ya vale en toda la sede.
+class _CoordinaFacultad extends ConsumerWidget {
+  const _CoordinaFacultad({required this.usuario, required this.sede});
+
+  final UsuarioVista usuario;
+  final String sede;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final List<ElementoCatalogo> catalogo =
+        ref.watch(facultadesActivasProvider).value ??
+        const <ElementoCatalogo>[];
+    final List<String> suyas = usuario.coordinaEn(sede);
+    final String nombre = usuario.nombre.isEmpty
+        ? usuario.correo
+        : usuario.nombre;
+    return ListTile(
+      title: const Text(Textos.coordinaTitulo),
+      subtitle: Text(
+        suyas.isEmpty
+            ? Textos.coordinaNinguna
+            : <String>[
+                for (final ElementoCatalogo f in catalogo)
+                  if (suyas.contains(f.id)) f.nombre,
+              ].join(', '),
+      ),
+      trailing: Tooltip(
+        message: Textos.cambiarCoordinacionDe(nombre),
+        child: TextButton(
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (BuildContext _) => _DialogoFacultades(
+              usuario: usuario,
+              catalogo: catalogo,
+              iniciales: suyas.toSet(),
+              coordinacion: true,
+            ),
+          ),
+          child: const Text(Textos.usuarioCambiar),
+        ),
+      ),
+    );
+  }
+}
+
 class _DialogoFacultades extends ConsumerStatefulWidget {
   const _DialogoFacultades({
     required this.usuario,
     required this.catalogo,
     required this.iniciales,
+    this.coordinacion = false,
   });
+
+  /// Elige qué facultades coordina, y no a cuáles pertenece (RF-FAC-06).
+  final bool coordinacion;
 
   final UsuarioVista usuario;
   final List<ElementoCatalogo> catalogo;
@@ -811,25 +912,37 @@ class _DialogoFacultadesState extends ConsumerState<_DialogoFacultades> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(
-        Textos.usuarioFacultadesDe(
+        (widget.coordinacion
+            ? Textos.coordinaDe
+            : Textos.usuarioFacultadesDe)(
           widget.usuario.nombre.isEmpty
               ? widget.usuario.correo
               : widget.usuario.nombre,
         ),
       ),
-      content: Wrap(
-        spacing: 8,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          for (final ElementoCatalogo f in widget.catalogo)
-            FilterChip(
-              label: Text(f.nombre),
-              selected: _elegidas.contains(f.id),
-              onSelected: (_) => setState(() {
-                if (!_elegidas.remove(f.id)) {
-                  _elegidas.add(f.id);
-                }
-              }),
-            ),
+          if (widget.coordinacion) ...<Widget>[
+            const Text(Textos.coordinaExplicacion),
+            const SizedBox(height: 12),
+          ],
+          Wrap(
+            spacing: 8,
+            children: <Widget>[
+              for (final ElementoCatalogo f in widget.catalogo)
+                FilterChip(
+                  label: Text(f.nombre),
+                  selected: _elegidas.contains(f.id),
+                  onSelected: (_) => setState(() {
+                    if (!_elegidas.remove(f.id)) {
+                      _elegidas.add(f.id);
+                    }
+                  }),
+                ),
+            ],
+          ),
         ],
       ),
       actions: <Widget>[
@@ -845,13 +958,23 @@ class _DialogoFacultadesState extends ConsumerState<_DialogoFacultades> {
                   final NavigatorState navegador = Navigator.of(context);
                   await _ejecutar(
                     context,
-                    () => ref
-                        .read(repositorioAdminProvider)
-                        .cambiarFacultades(
-                          uid: widget.usuario.uid,
-                          facultades: _elegidas.toList(),
-                        ),
-                    Textos.usuarioFacultadesGuardadas,
+                    () {
+                      final RepositorioAdministracion repo = ref.read(
+                        repositorioAdminProvider,
+                      );
+                      return widget.coordinacion
+                          ? repo.cambiarCoordinacion(
+                              uid: widget.usuario.uid,
+                              facultades: _elegidas.toList(),
+                            )
+                          : repo.cambiarFacultades(
+                              uid: widget.usuario.uid,
+                              facultades: _elegidas.toList(),
+                            );
+                    },
+                    widget.coordinacion
+                        ? Textos.coordinaGuardada
+                        : Textos.usuarioFacultadesGuardadas,
                   );
                   if (mounted) {
                     navegador.pop();

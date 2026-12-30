@@ -22,12 +22,14 @@ import { logger } from 'firebase-functions/v2';
 
 import { estadoTrasAbrir, exigirConfirmable } from '../application/confirmacion';
 import { podiaAcusar } from '../domain/acuse';
-import { rolDeLaSedePrincipal, sujetoEnSede } from '../application/sedeDeLaPeticion';
+import { rolDeLaSedePrincipal } from '../application/sedeDeLaPeticion';
+import { alcanza, esDeSuGente, facultadesDeAmbitos } from '../domain/coordinacionDeFacultad';
+import { quienPide } from '../infrastructure/quienPide';
 import { exigirPermiso } from '../domain/autorizacion';
 import { crearAsiento } from '../domain/bitacora';
 import { ErrorDominio } from '../domain/errores';
 import { sedeDelDocumento } from '../domain/sede';
-import type { EstadoEntrega } from '../domain/tipos';
+import type { EstadoEntrega, Rol } from '../domain/tipos';
 import { FieldValue, OPCIONES_LLAMABLE, RUTAS, db } from '../infrastructure/firebase';
 import { escribirAsiento } from '../infrastructure/repositorios';
 
@@ -250,10 +252,17 @@ export const detalleEntregas = onCall(OPCIONES_LLAMABLE, async (peticion) => {
     // 2.0.15: la sede la dice el aviso, y se mira con el rol que la persona
     // tiene ALLÍ. Con el rol global, quien coordinaba una sede veía quién
     // recibió los avisos de otra.
-    const sujeto = sujetoEnSede(peticion.auth, sedeDelDocumento(mensaje.data()));
+    const sujeto = await quienPide(peticion.auth, sedeDelDocumento(mensaje.data()));
     exigirPermiso(sujeto, 'VER_REPORTE_ENTREGAS', {
       creadoPor: (mensaje.get('creadoPor') as string | undefined) ?? '',
     });
+
+    // Quien coordina una facultad: los avisos suyos, y los que fueron a su
+    // facultad. De estos, solo su gente (RF-FAC-06).
+    const esPropio = mensaje.get('creadoPor') === sujeto.uid;
+    if (!esPropio && !alcanza(sujeto.soloFacultades, facultadesDeAmbitos(mensaje.get('ambitos'), sujeto.sedeId))) {
+      throw new HttpsError('not-found', 'Ese mensaje no existe.');
+    }
 
     const ocurrencias = await refMensaje.collection('ocurrencias').get();
 
@@ -321,7 +330,20 @@ export const detalleEntregas = onCall(OPCIONES_LLAMABLE, async (peticion) => {
       });
     }
 
-    const destinatarios = uids.map((uid) => ({
+    const deSuGente = new Set(
+      perfiles
+        .filter((p) =>
+          esDeSuGente(
+            sujeto.soloFacultades,
+            { rol: (p.get('rol') as Rol | undefined) ?? 'CATEDRATICO', membresias: p.get('membresias') as unknown },
+            sujeto.sedeId,
+          ),
+        )
+        .map((p) => p.id),
+    );
+    const visibles = esPropio || sujeto.soloFacultades === null ? uids : uids.filter((uid) => deSuGente.has(uid));
+
+    const destinatarios = visibles.map((uid) => ({
       uid,
       nombre: nombres.get(uid)?.nombre ?? uid,
       correo: nombres.get(uid)?.correo ?? '',

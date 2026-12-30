@@ -92,6 +92,26 @@ service cloud.firestore {
                .data.get('sedesCoordina', []);
     }
 
+    // RF-FAC-06 (2.0.17): quien coordina una facultad. En la sede es
+    // catedrático; qué facultades coordina lo dice SU perfil, como
+    // `sede/facultad`. Ve lo que lleve alguna de esas claves en `ambitos`.
+    // Va siempre al final de cada regla: es una lectura, y así solo la paga
+    // quien no pasó por lo anterior.
+    function misAmbitos() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+               .data.get('ambitosCoordina', []);
+    }
+
+    function esDeMiFacultad(datos) {
+      return activo() && datos.get('ambitos', []).hasAny(misAmbitos());
+    }
+
+    function coordinaFacultadEn(sedeId) {
+      return activo()
+        && sedeId in get(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+                       .data.get('sedesConFacultadACargo', []);
+    }
+
     // Lo que el propio usuario SÍ puede editar de su perfil (RF-USR-08).
     //
     // Es una lista blanca a propósito. Con una lista negra, cualquier campo
@@ -116,7 +136,8 @@ service cloud.firestore {
       allow read: if esDueno(uid)
                   || esAdminGeneral()
                   || (activo()
-                      && resource.data.get('sedesIds', ['bdm']).hasAny(sedesQueCoordino()));
+                      && resource.data.get('sedesIds', ['bdm']).hasAny(sedesQueCoordino()))
+                  || esDeMiFacultad(resource.data);
 
       // Alta y baja pasan siempre por Cloud Functions (RF-AUT-03, RF-AUT-08).
       allow create, delete: if false;
@@ -140,9 +161,13 @@ service cloud.firestore {
     // por Function, que valida el límite de 200 miembros (DT-08).
     // ---------------------------------------------------------------------
 
-    // 2.0-f: solo los grupos de una sede a la que se pertenece.
+    // Los de la sede donde se emite, coordina o audita (2.0.17: antes, toda
+    // persona de la sede), y los de la facultad que se coordina.
     match /grupos/{grupoId} {
-      allow read: if esAdminGeneral() || esDeLaSede(sedeDe(resource.data));
+      allow read: if esAdminGeneral()
+                  || emiteEn(sedeDe(resource.data))
+                  || coordinaOAuditaEn(sedeDe(resource.data))
+                  || esDeMiFacultad(resource.data);
       allow write: if false;
     }
 
@@ -158,7 +183,8 @@ service cloud.firestore {
       allow read: if coordinaOAuditaEn(sedeDe(resource.data))
                   || (activo() && resource.data.creadoPor == request.auth.uid)
                   || (autenticado()
-                      && request.auth.uid in resource.data.get('destinatariosUids', []));
+                      && request.auth.uid in resource.data.get('destinatariosUids', []))
+                  || esDeMiFacultad(resource.data);
 
       // Toda escritura pasa por Functions: RN-03 (un mensaje enviado no se
       // edita ni se borra) no puede quedar a criterio del cliente.
@@ -263,7 +289,9 @@ service cloud.firestore {
 
     // 2.0-f: la de su sede (todo asiento la lleva desde la 2.0.12).
     match /bitacora/{eventoId} {
-      allow read: if esAdminGeneral() || coordinaOAuditaEn(sedeDe(resource.data));
+      allow read: if esAdminGeneral()
+                  || coordinaOAuditaEn(sedeDe(resource.data))
+                  || esDeMiFacultad(resource.data);
       allow create, update, delete: if false;
     }
 
@@ -282,7 +310,9 @@ service cloud.firestore {
 
     // 2.0-f: las de la sede donde se coordina.
     match /invitaciones/{correo} {
-      allow read: if esAdminGeneral() || rolEn(sedeDe(resource.data)) == 'COORDINADOR';
+      allow read: if esAdminGeneral()
+                  || rolEn(sedeDe(resource.data)) == 'COORDINADOR'
+                  || esDeMiFacultad(resource.data);
       allow write: if false;
     }
 
@@ -315,9 +345,13 @@ service cloud.firestore {
     }
 
     match /plantillas/{plantillaId} {
-      allow read, delete: if emiteEn(sedeDe(resource.data));
-      allow create: if plantillaValida() && emiteEn(request.resource.data.sedeId)
-        && request.resource.data.creadaPor == request.auth.uid;
+      allow read: if emiteEn(sedeDe(resource.data)) || coordinaFacultadEn(sedeDe(resource.data));
+      // Quien coordina una facultad usa las de la sede, y borra solo las suyas.
+      allow delete: if emiteEn(sedeDe(resource.data))
+        || (resource.data.creadaPor == request.auth.uid && coordinaFacultadEn(sedeDe(resource.data)));
+      allow create: if plantillaValida()
+        && request.resource.data.creadaPor == request.auth.uid
+        && (emiteEn(request.resource.data.sedeId) || coordinaFacultadEn(request.resource.data.sedeId));
       // No se pasa de una sede a otra: se guarda de nuevo en la otra.
       allow update: if plantillaValida() && emiteEn(sedeDe(resource.data))
         && request.resource.data.sedeId == sedeDe(resource.data)

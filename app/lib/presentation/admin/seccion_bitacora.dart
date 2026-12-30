@@ -38,7 +38,11 @@ final bitacoraProvider = StreamProvider<List<AsientoVista>>((Ref ref) {
   final String sede = ref.watch(sedeDeTrabajoProvider);
   return ref
       .watch(repositorioAdminProvider)
-      .observarBitacora(tipo: tipo, sede: sede)
+      .observarBitacora(
+        tipo: tipo,
+        sede: sede,
+        ambitos: ref.watch(ambitosDeTrabajoProvider),
+      )
       .map(
         (List<AsientoVista> todos) =>
             todos.where((AsientoVista a) => a.sedeId == sede).toList(),
@@ -63,6 +67,7 @@ const List<({String valor, String etiqueta})> _tiposFiltrables =
       (valor: 'GRUPO_MODIFICADO', etiqueta: 'Grupos modificados'),
       (valor: 'CATALOGO_MODIFICADO', etiqueta: 'Cambios en catálogos'),
       (valor: 'USUARIO_FACULTADES_CAMBIADAS', etiqueta: 'Facultades de una persona'),
+      (valor: 'USUARIO_COORDINACION_CAMBIADA', etiqueta: 'Coordinación de una facultad'),
       (valor: 'USUARIO_SEDES_CAMBIADAS', etiqueta: 'Sedes de una persona'),
       (valor: 'USUARIO_ADMIN_GENERAL_CAMBIADO', etiqueta: 'Superadministrador'),
     ];
@@ -272,7 +277,8 @@ class _Asiento extends StatelessWidget {
     'INVITACION_ELIMINADA' => Icons.unsubscribe_outlined,
     'GRUPO_CREADO' || 'GRUPO_MODIFICADO' => Icons.groups_outlined,
     'CATALOGO_MODIFICADO' => Icons.category_outlined,
-    'USUARIO_FACULTADES_CAMBIADAS' => Icons.school_outlined,
+    'USUARIO_FACULTADES_CAMBIADAS' ||
+    'USUARIO_COORDINACION_CAMBIADA' => Icons.school_outlined,
     'USUARIO_SEDES_CAMBIADAS' => Icons.location_city_outlined,
     'USUARIO_ADMIN_GENERAL_CAMBIADO' => Icons.admin_panel_settings_outlined,
     _ => Icons.circle_outlined,

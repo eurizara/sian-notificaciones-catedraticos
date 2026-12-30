@@ -155,6 +155,9 @@ El identificador del documento es el UID de Firebase Authentication.
 | `membresias` | map | No (2.0) | Sedes a las que pertenece: `{ bdm: { rol: 'CATEDRATICO', facultades: ['ing-sistemas'] } }`. **Ausente equivale a `{ bdm: { rol, facultades: [] } }`**: así los perfiles de antes de la 2.0 siguen igual hasta que la migración lo escribe. Las altas nuevas nacen con él. Máximo 15 sedes, para que el token no pase de 1000 bytes. **Se escribe entero con `update` (`reemplazarMembresias`), nunca con `set(..., {merge: true})`**: el merge mezcla los mapas y no borra la sede que se quita (corregido en la 2.0.5) |
 | `sedesIds` | array de string | No (2.0.12) | Las sedes de `membresias`, ordenadas. Lo leen las consultas (`array-contains`) y las reglas: no pueden recorrer un mapa |
 | `sedesCoordina` | array de string | No (2.0.12) | Las sedes donde coordina o audita. Las reglas lo leen del perfil de quien consulta para decidir qué personas puede ver; va aquí y no en el token, que con 15 sedes pasaría de 1000 bytes |
+| `membresias.<sede>.coordina` | array de string | No (2.0.17) | Facultades que coordina en esa sede (RF-FAC-06). Solo si allí es `CATEDRATICO`; al darle otro rol se quita |
+| `ambitos`, `ambitosCoordina` | array de string | No (2.0.17) | A qué facultades pertenece y cuáles coordina, como `sede/facultad`. Salen de `membresias` (`camposDeSedes`); los leen las consultas y las reglas |
+| `sedesConFacultadACargo` | array de string | No (2.0.17) | Sedes donde coordina alguna facultad. Lo usan las reglas de plantillas |
 | `adminGeneral` | boolean | No (2.0) | **Superadministrador** (el nombre técnico del campo se conservó para no migrar perfiles ni tokens): crea sedes y pone a la gente en ellas (RF-SED-06). Solo lo designa otro superadministrador; el primero, con `scripts/migrar-sedes.py --admin-general`. Siempre queda al menos uno. Ausente = `false` |
 | `creadoEn` | timestamp | Sí | |
 | `actualizadoEn` | timestamp | Sí | |
@@ -211,6 +214,7 @@ El identificador del documento es el UID de Firebase Authentication.
 | `activo` | boolean | |
 | `sedeId` | string | Sede del grupo (2.0, RF-SED-01). Ausente = `bdm`. Un grupo de otra sede no se puede usar ni editar |
 | `facultadId` | string \| null | Facultad a la que pertenece (2.0, RF-FAC-03). Opcional. Desde la 2.0.7 tiene que ofrecerse en la sede, y cada miembro tiene que tenerla allí (`guardarGrupo`); al enviar, quien la perdió queda fuera (`FUERA_DE_LA_FACULTAD`) |
+| `ambitos` | array de string | `['sede/facultad']`, o vacío si no tiene facultad (2.0.17) |
 
 ### 2.4 `mensajes/{mensajeId}`
 
@@ -224,6 +228,8 @@ El identificador del documento es el UID de Firebase Authentication.
 | `requiereConfirmacion` | boolean | RF-MSG-12 |
 | `estado` | string | Según la máquina de estados del documento 01, sección 9 |
 | `destinatarios` | map | `{ modo: 'TODOS'\|'GRUPOS'\|'INDIVIDUAL'\|'FACULTAD', gruposIds: [], usuariosIds: [], facultadesIds: [] }`. `TODOS` son los de la sede del mensaje; `FACULTAD` (2.0) los miembros de la sede en esas facultades |
+| `ambitos` | array de string | De qué facultades es, como `sede/facultad` (2.0.17): a las que se dirigió, directamente o por grupos suyos. Vacío si es de la sede |
+| `soloFacultades` | array de string | En lo programado por quien coordina una facultad: el límite que se aplica al salir (2.0.17) |
 | `sedeId` | string | Sede desde la que se envió (2.0, RF-SED-01). Ausente = `bdm`. Los destinatarios se resuelven dentro de ella; alguien de otra sede queda excluido con el motivo `OTRA_SEDE` |
 | `destinatariosUids` | array de string | Lista plana de UID ya resueltos. **Existe únicamente para que las reglas de seguridad puedan decidir si el lector es destinatario**, cosa que no pueden hacer consultando otra colección. Lo escribe la Function al despachar |
 | `programacion` | map | Ver estructura en 2.5 |
@@ -399,6 +405,7 @@ Colección de nivel raíz, **inmutable** (RF-BIT-03).
 | `ocurridoEn` | timestamp | UTC |
 | `origen` | string | `PANEL_WEB` · `APP_DOCENTE` · `PLANIFICADOR` |
 | `sedeId` | string | Sede donde ocurrió (2.0). **Desde la 2.0.12 todo asiento la lleva** (lo de una persona fuera de una sede —iniciar sesión, un aparato— va a su sede principal; un acceso rechazado sin perfil, a `bdm`); una prueba de la CI lo exige. Lo anterior se clasificó como de `bdm` con la migración 2.0-f (decisión F1 del 23/11/2026), que deja su propio asiento `MIGRACION_SEDES`: solo clasifica, no cambia lo que se registró |
+| `ambitos` | array de string | De qué facultades es (2.0.17): las de la persona, el grupo o el aviso del que habla. Lo pone `escribirAsientos` para todos. Lo anterior no lo tiene |
 | `hashPrevio` | string | Encadenamiento opcional contra manipulación (RF-BIT-10) |
 
 ### 2.10 `invitaciones/{correoNormalizado}`
@@ -525,6 +532,7 @@ Documento único con los parámetros globales.
 | `GRUPO_CREADO` / `GRUPO_MODIFICADO` | Function | |
 | `CATALOGO_MODIFICADO` | Function | 2.0: alta, nombre, desactivación o reactivación de una sede o facultad. `entidad: 'CATALOGO'` |
 | `USUARIO_FACULTADES_CAMBIADAS` | Function | 2.0: a qué facultades de una sede pertenece una persona (`cambiarFacultades`), con antes y después |
+| `USUARIO_COORDINACION_CAMBIADA` | Function | 2.0.17: qué facultades coordina una persona (`cambiarCoordinacionDeFacultad`), con antes y después |
 | `USUARIO_SEDES_CAMBIADAS` | Function | 2.0.1: alta o baja de una persona en una sede, o su rol allí (`asignarSede`, `quitarSede`) |
 | `USUARIO_ADMIN_GENERAL_CAMBIADO` | Function | 2.0.1: se da o se quita la administración general (`cambiarAdminGeneral`) |
 | `MENSAJE_CREADO` | Function | Se guarda el borrador |

@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../application/proveedores_catalogos.dart';
 import '../../application/proveedores_sede.dart';
+import '../../infrastructure/firebase/repositorio_catalogos.dart';
 import '../../application/proveedores_sesion.dart';
 import '../../core/version.dart';
 import '../../core/plataforma/manual.dart';
@@ -45,6 +46,8 @@ class BarraSesion extends ConsumerWidget implements PreferredSizeWidget {
 
   @override
   Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+
+  String _queEs(WidgetRef ref) => queEsEnLaSede(usuario, ref);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -103,9 +106,9 @@ class BarraSesion extends ConsumerWidget implements PreferredSizeWidget {
                     // Con varias sedes, el rol depende de la sede: se dice
                     // cuál, que es lo primero que se mira si algo no aparece.
                     variasSedes
-                        ? '${(usuario.sedes[sede] ?? usuario.rol).etiqueta} · '
+                        ? '${_queEs(ref)} · '
                               '${ref.watch(nombreDeSedeProvider(sede)).value ?? sede}'
-                        : usuario.rol.etiqueta,
+                        : _queEs(ref),
                     overflow: TextOverflow.ellipsis,
                     style: tema.textTheme.bodySmall?.copyWith(
                       // Sin transparencia: al 85 % sobre el azul daba 4.28:1, por
@@ -213,7 +216,7 @@ class MenuCuenta extends ConsumerWidget {
       icon: const Icon(Icons.account_circle_outlined),
       // En pantalla estrecha el nombre no se ve en la barra: quién está dentro
       // se conserva en el nombre accesible del botón.
-      tooltip: Textos.botonCuenta(usuario.nombre, usuario.rol.etiqueta),
+      tooltip: Textos.botonCuenta(usuario.nombre, queEsEnLaSede(usuario, ref)),
       onSelected: (Object opcion) {
         if (opcion is PreferenciaTema) {
           ref.read(aparienciaProvider.notifier).elegir(opcion);
@@ -234,7 +237,7 @@ class MenuCuenta extends ConsumerWidget {
                 ),
               ),
               Text(
-                usuario.rol.etiqueta,
+                queEsEnLaSede(usuario, ref),
                 style: tema.textTheme.bodySmall?.copyWith(
                   color: tema.colorScheme.onSurfaceVariant,
                 ),
@@ -322,3 +325,25 @@ class SelectorSede extends ConsumerWidget {
   }
 }
 
+
+/// «Coordinador Académico», o «Coordina Psicología» si es solo de una facultad
+/// (RF-FAC-06): lo primero que hay que saber para entender qué se ve.
+String queEsEnLaSede(UsuarioSesion persona, WidgetRef ref) {
+  final UsuarioSesion usuario = persona.enSede(
+    ref.watch(sedeDeTrabajoProvider),
+  );
+  final List<String>? solo = usuario.soloFacultades;
+  if (solo == null) {
+    return usuario.rol.etiqueta;
+  }
+  final List<ElementoCatalogo> catalogo =
+      ref.watch(facultadesActivasProvider).value ?? const <ElementoCatalogo>[];
+  return Textos.coordinadorDe(<String>[
+    for (final String id in solo)
+      catalogo
+              .where((ElementoCatalogo f) => f.id == id)
+              .map((ElementoCatalogo f) => f.nombre)
+              .firstOrNull ??
+          id,
+  ]);
+}

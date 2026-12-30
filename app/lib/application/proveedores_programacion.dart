@@ -30,7 +30,11 @@ final programadosProvider = StreamProvider<List<MensajeProgramado>>((Ref ref) {
   final String sede = ref.watch(sedeDeTrabajoProvider);
   return ref
       .watch(repositorioProgramacionProvider)
-      .observarProgramados(soloDe: soloDe, sede: sede)
+      .observarProgramados(
+        soloDe: soloDe,
+        sede: sede,
+        ambitos: ref.watch(ambitosDeTrabajoProvider),
+      )
       .map(
         (List<MensajeProgramado> todos) => todos
             .where((MensajeProgramado m) => m.sedeId == sede)

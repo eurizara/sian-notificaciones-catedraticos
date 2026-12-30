@@ -23,6 +23,8 @@ import { ROLES, type Rol } from '../domain/tipos';
 import { claimsDe, type PerfilUsuario } from '../application/activarSesion';
 import {
   SEDE_INICIAL,
+  ambito,
+  conCoordinacionEnSede,
   conFacultadesEnSede,
   conRolEnSede,
   esIdDeFacultad,
@@ -37,7 +39,15 @@ import {
   sedesDeMembresias,
   sedesDelToken,
 } from '../domain/sede';
-import { rolDelPerfilEnSede, sujetoEnSede } from '../application/sedeDeLaPeticion';
+import {
+  esDeSuGente,
+  esSoloSuyo,
+  exigirSoloSuyo,
+  facultadesTrasElCambio,
+  type SujetoConAmbito,
+} from '../domain/coordinacionDeFacultad';
+import { quienPide, rolDelActor } from '../infrastructure/quienPide';
+import { rolDeLaSedePrincipal, rolDelPerfilEnSede, sujetoEnSede } from '../application/sedeDeLaPeticion';
 import { leerFacultades } from '../infrastructure/sedes';
 import { FieldValue, OPCIONES_LLAMABLE, RUTAS, auth, db } from '../infrastructure/firebase';
 import {
@@ -46,9 +56,10 @@ import {
   eliminarInvitacion,
   escribirAsiento,
   escribirAsientos,
+  buscarPerfilPorCorreo,
   guardarInvitaciones,
+  lugarDeLaInvitacion,
   reemplazarMembresias,
-  sedeDeLaInvitacion,
 } from '../infrastructure/repositorios';
 
 // ---------------------------------------------------------------------------
@@ -61,6 +72,8 @@ interface Solicitante {
   readonly rol: Rol;
   /** La sede donde actúa: solo administra gente y grupos de ella (RF-SED-05). */
   readonly sedeId: string;
+  /** Coordina solo estas facultades (RF-FAC-06). `null`: toda la sede. */
+  readonly soloFacultades: readonly string[] | null;
 }
 
 /**
@@ -72,6 +85,11 @@ interface Solicitante {
 async function exigir(
   peticion: CallableRequest,
   permiso: Permiso,
+  /**
+   * La función está preparada para quien coordina solo una facultad y mira
+   * `soloFacultades`. Sin decirlo, esa persona se rechaza: es catedrática.
+   */
+  { porFacultad = false }: { porFacultad?: boolean } = {},
 ): Promise<Solicitante> {
   if (!peticion.auth) {
     throw new HttpsError('unauthenticated', 'Hay que iniciar sesión.');
@@ -81,9 +99,12 @@ async function exigir(
   const correo = (peticion.auth.token.email as string | undefined) ?? '';
 
   // El permiso se mira con el rol en la sede donde actúa (2.0).
-  let sujeto: ReturnType<typeof sujetoEnSede>;
+  let sujeto: SujetoConAmbito;
   try {
-    sujeto = sujetoEnSede(peticion.auth, (peticion.data as { sedeId?: unknown } | undefined)?.sedeId);
+    const pedida = (peticion.data as { sedeId?: unknown } | undefined)?.sedeId;
+    sujeto = porFacultad
+      ? await quienPide(peticion.auth, pedida)
+      : { ...sujetoEnSede(peticion.auth, pedida), soloFacultades: null };
     exigirPermiso(sujeto, permiso);
   } catch (e) {
     throw new HttpsError(
@@ -91,9 +112,8 @@ async function exigir(
       e instanceof ErrorDominio ? e.message : 'No tienes permiso para esta operación.',
     );
   }
-  const { rol, sedeId } = sujeto;
-
-  return { actor: { uid, correo, rol }, rol, sedeId };
+  const { rol, sedeId, soloFacultades } = sujeto;
+  return { actor: { uid, correo, rol: rolDelActor(sujeto) }, rol, sedeId, soloFacultades };
 }
 
 /**
@@ -102,7 +122,11 @@ async function exigir(
  * esa persona exista en otra sede.
  */
 function exigirDeLaSede(perfil: PerfilUsuario | null, solicitante: Solicitante): PerfilUsuario {
-  if (!perfil || !perteneceASede(perfil, solicitante.sedeId)) {
+  if (
+    !perfil ||
+    !perteneceASede(perfil, solicitante.sedeId) ||
+    !esDeSuGente(solicitante.soloFacultades, { rol: perfil.rol, membresias: perfil.membresias }, solicitante.sedeId)
+  ) {
     throw new HttpsError('not-found', 'Ese usuario no existe.');
   }
   return perfil;
@@ -162,7 +186,7 @@ function asiento(
 // ---------------------------------------------------------------------------
 
 export const crearInvitaciones = onCall(OPCIONES_LLAMABLE, async (peticion) => {
-  const solicitante = await exigir(peticion, 'ADMINISTRAR_USUARIOS');
+  const solicitante = await exigir(peticion, 'ADMINISTRAR_USUARIOS', { porFacultad: true });
 
   try {
     const datos = peticion.data as {
@@ -175,6 +199,10 @@ export const crearInvitaciones = onCall(OPCIONES_LLAMABLE, async (peticion) => {
     };
     // La persona entra en la sede de quien la invita (2.0.1).
     const conSede = (i: Invitacion): Invitacion => ({ ...i, sedeId: solicitante.sedeId });
+
+    if (solicitante.soloFacultades !== null) {
+      return await invitarAMiFacultad(datos, solicitante, solicitante.soloFacultades);
+    }
 
     // Dos formas de entrada, un solo camino de validación: una invitación
     // suelta es una carga masiva de una línea.
@@ -269,8 +297,85 @@ export const crearInvitaciones = onCall(OPCIONES_LLAMABLE, async (peticion) => {
   }
 });
 
+/**
+ * Invitar —o agregar— a la facultad de quien la coordina (RF-FAC-06).
+ *
+ * Solo catedráticos, y siempre a una facultad suya. Si la persona ya está en la
+ * sede no hay a quién invitar: se la agrega a la facultad. Es la forma de
+ * sumar a alguien sin enseñarle a quien coordina una facultad la lista de toda
+ * la sede.
+ */
+async function invitarAMiFacultad(
+  datos: { correo?: string; rol?: string; nombre?: string; csv?: string; facultades?: unknown },
+  solicitante: Solicitante,
+  solo: readonly string[],
+): Promise<Record<string, unknown>> {
+  const { sedeId } = solicitante;
+  const pedidas = Array.isArray(datos.facultades) && datos.facultades.length > 0
+    ? datos.facultades.map(String)
+    : solo.length === 1 ? [...solo] : [];
+  exigirSoloSuyo(solo, pedidas, 'La facultad');
+  // Que se ofrezca en la sede, como cualquier invitación (RF-FAC-01).
+  const facultades = conFacultadesEnSede({ rol: 'CATEDRATICO' }, SEDE_INICIAL, pedidas, await leerFacultades(sedeId))[
+    SEDE_INICIAL
+  ]!.facultades;
+
+  const porCsv = typeof datos.csv === 'string' && datos.csv.trim().length > 0;
+  const leido = porCsv
+    ? interpretarCsv(datos.csv!, solicitante.actor.uid)
+    : {
+        validas: [
+          crearInvitacion({
+            correo: datos.correo ?? '',
+            rolAsignado: datos.rol ?? 'CATEDRATICO',
+            nombre: datos.nombre ?? '',
+            creadaPor: solicitante.actor.uid,
+          }),
+        ],
+        rechazadas: [],
+      };
+  if (leido.validas.some((i) => i.rolAsignado !== 'CATEDRATICO')) {
+    throw new HttpsError('permission-denied', 'Quien coordina una facultad solo invita catedráticos. Otro rol lo da la coordinación de la sede.');
+  }
+
+  const agregadas: string[] = [];
+  const porInvitar: Invitacion[] = [];
+  for (const i of leido.validas) {
+    const perfil = await buscarPerfilPorCorreo(i.correo);
+    const antes = perfil === null ? undefined : membresiasDe(perfil)[sedeId]?.facultades;
+    if (perfil === null || antes === undefined) {
+      porInvitar.push({ ...i, sedeId, facultades });
+      continue;
+    }
+    await escribirFacultades(perfil, [...new Set([...antes, ...facultades])], solicitante);
+    agregadas.push(i.correo);
+  }
+
+  const guardado = await guardarInvitaciones(porInvitar, solo);
+  await escribirAsientos(
+    [...guardado.creadas, ...guardado.actualizadas].map((correo) =>
+      asiento(
+        guardado.creadas.includes(correo) ? 'INVITACION_CREADA' : 'INVITACION_ACTUALIZADA',
+        solicitante,
+        'INVITACION',
+        correo,
+        `Invitación de ${correo} como catedrático de ${facultades.join(', ')}`,
+        { rolAsignado: 'CATEDRATICO', facultades: [...facultades] },
+      ),
+    ),
+  );
+  return {
+    creadas: guardado.creadas.length,
+    actualizadas: guardado.actualizadas.length,
+    yaEntraron: guardado.yaEntraron,
+    deOtraSede: guardado.deOtraSede,
+    agregadas,
+    rechazadas: leido.rechazadas,
+  };
+}
+
 export const revocarInvitacion = onCall(OPCIONES_LLAMABLE, async (peticion) => {
-  const solicitante = await exigir(peticion, 'ADMINISTRAR_USUARIOS');
+  const solicitante = await exigir(peticion, 'ADMINISTRAR_USUARIOS', { porFacultad: true });
   const correo = String((peticion.data as { correo?: string }).correo ?? '')
     .trim()
     .toLowerCase();
@@ -280,19 +385,26 @@ export const revocarInvitacion = onCall(OPCIONES_LLAMABLE, async (peticion) => {
   }
 
   // 2.0.15: solo las de su sede. La de otra se responde como si no existiera.
-  if ((await sedeDeLaInvitacion(correo)) !== solicitante.sedeId) {
+  const lugar = await lugarDeLaInvitacion(correo);
+  if (
+    lugar === null ||
+    lugar.sedeId !== solicitante.sedeId ||
+    !esSoloSuyo(solicitante.soloFacultades, lugar.facultades)
+  ) {
     throw new HttpsError('not-found', 'Esa invitación no existe.');
   }
   await eliminarInvitacion(correo);
-  await escribirAsiento(
-    asiento(
+  await escribirAsiento({
+    ...asiento(
       'INVITACION_ELIMINADA',
       solicitante,
       'INVITACION',
       correo,
       `Invitación revocada para ${correo}`,
     ),
-  );
+    // Ya no está el documento del que se sacarían.
+    ambitos: lugar.facultades.map((f) => ambito(lugar.sedeId, f)),
+  });
 
   return { revocada: correo };
 });
@@ -438,6 +550,33 @@ export const cambiarAutorizacionesFinas = onCall(OPCIONES_LLAMABLE, async (petic
   };
 });
 
+/** Escribe las facultades de alguien en la sede y deja el asiento. */
+async function escribirFacultades(
+  perfil: PerfilUsuario,
+  facultades: readonly string[],
+  solicitante: Solicitante,
+): Promise<readonly string[]> {
+  const { sedeId } = solicitante;
+  const membresias = conFacultadesEnSede(perfil, sedeId, facultades, await leerFacultades(sedeId));
+  const antes = membresiasDe(perfil)[sedeId]?.facultades ?? [];
+  const despues = membresias[sedeId]?.facultades ?? [];
+  await reemplazarMembresias(perfil.uid, membresias);
+  await escribirAsiento(
+    crearAsiento({
+      tipo: 'USUARIO_FACULTADES_CAMBIADAS',
+      actor: solicitante.actor,
+      entidad: 'USUARIO',
+      entidadId: perfil.uid,
+      resumen: `Facultades de ${perfil.correo} en ${sedeId}: ${antes.join(', ') || '—'} → ${despues.join(', ') || '—'}`,
+      datos: { antes, despues },
+      sedeId,
+      // Las de antes también: a quien coordina la que se quitó le consta.
+      ambitos: [...new Set([...antes, ...despues])].map((f) => ambito(sedeId, f)),
+    }),
+  );
+  return despues;
+}
+
 /**
  * A qué facultades de su sede pertenece una persona (2.0 · RF-FAC-01).
  *
@@ -446,7 +585,7 @@ export const cambiarAutorizacionesFinas = onCall(OPCIONES_LLAMABLE, async (petic
  * perfil al resolver un envío por facultad.
  */
 export const cambiarFacultades = onCall(OPCIONES_LLAMABLE, async (peticion) => {
-  const solicitante = await exigir(peticion, 'ADMINISTRAR_USUARIOS');
+  const solicitante = await exigir(peticion, 'ADMINISTRAR_USUARIOS', { porFacultad: true });
   const { uid, facultades } = peticion.data as { uid?: string; facultades?: unknown };
   if (!uid) {
     throw new HttpsError('invalid-argument', 'Falta el usuario.');
@@ -454,27 +593,67 @@ export const cambiarFacultades = onCall(OPCIONES_LLAMABLE, async (peticion) => {
   const perfil = exigirDeLaSede(await buscarPerfil(uid), solicitante);
 
   try {
-    const membresias = conFacultadesEnSede(
-      perfil,
-      solicitante.sedeId,
-      facultades,
-      await leerFacultades(solicitante.sedeId),
-    );
+    if (!Array.isArray(facultades)) {
+      throw new HttpsError('invalid-argument', 'La lista de facultades no es válida.');
+    }
     const antes = membresiasDe(perfil)[solicitante.sedeId]?.facultades ?? [];
-    const despues = membresias[solicitante.sedeId]?.facultades ?? [];
-    await reemplazarMembresias(uid, membresias);
-    await escribirAsiento(
-      crearAsiento({
-        tipo: 'USUARIO_FACULTADES_CAMBIADAS',
-        actor: solicitante.actor,
-        entidad: 'USUARIO',
-        entidadId: uid,
-        resumen: `Facultades de ${perfil.correo} en ${solicitante.sedeId}: ${antes.join(', ') || '—'} → ${despues.join(', ') || '—'}`,
-        datos: { antes, despues },
-        sedeId: solicitante.sedeId,
-      }),
+    const despues = await escribirFacultades(
+      perfil,
+      facultadesTrasElCambio(solicitante.soloFacultades, antes, facultades.map(String)),
+      solicitante,
     );
     return { uid, facultades: despues };
+  } catch (e) {
+    throw comoHttps(e);
+  }
+});
+
+/**
+ * Qué facultades coordina una persona en una sede (RF-FAC-06).
+ *
+ * La nombra la coordinación de la sede, o un superadministrador en cualquiera.
+ * Quien coordina una facultad no nombra a nadie: aquí sigue siendo catedrático.
+ */
+export const cambiarCoordinacionDeFacultad = onCall(OPCIONES_LLAMABLE, async (peticion) => {
+  const datos = (peticion.data ?? {}) as { uid?: string; sedeId?: unknown; facultades?: unknown };
+  let solicitante: Solicitante;
+  const token: Record<string, unknown> = peticion.auth?.token ?? {};
+  if (peticion.auth && token.activo === true && token.adminGeneral === true && esIdDeFacultad(datos.sedeId)) {
+    const rol = rolDeLaSedePrincipal(token);
+    solicitante = {
+      actor: { uid: peticion.auth.uid, correo: (token.email as string | undefined) ?? '', rol },
+      rol,
+      sedeId: datos.sedeId,
+      soloFacultades: null,
+    };
+  } else {
+    solicitante = await exigir(peticion, 'ADMINISTRAR_USUARIOS');
+  }
+  if (!datos.uid) {
+    throw new HttpsError('invalid-argument', 'Falta el usuario.');
+  }
+  const perfil = exigirDeLaSede(await buscarPerfil(datos.uid), solicitante);
+
+  try {
+    const { sedeId } = solicitante;
+    const antes = membresiasDe(perfil)[sedeId]?.coordina ?? [];
+    const membresias = conCoordinacionEnSede(perfil, sedeId, datos.facultades, await leerFacultades(sedeId));
+    const despues = membresias[sedeId]?.coordina ?? [];
+    await reemplazarMembresias(perfil.uid, membresias);
+    await auth.setCustomUserClaims(perfil.uid, { ...claimsDe({ ...perfil, membresias }) });
+    await escribirAsiento(
+      crearAsiento({
+        tipo: 'USUARIO_COORDINACION_CAMBIADA',
+        actor: solicitante.actor,
+        entidad: 'USUARIO',
+        entidadId: perfil.uid,
+        resumen: `Facultades que coordina ${perfil.correo} en ${sedeId}: ${antes.join(', ') || '—'} → ${despues.join(', ') || '—'}`,
+        datos: { antes, despues },
+        sedeId,
+        ambitos: [...new Set([...antes, ...despues])].map((f) => ambito(sedeId, f)),
+      }),
+    );
+    return { uid: perfil.uid, coordina: despues };
   } catch (e) {
     throw comoHttps(e);
   }
@@ -485,7 +664,7 @@ export const cambiarFacultades = onCall(OPCIONES_LLAMABLE, async (peticion) => {
 // ---------------------------------------------------------------------------
 
 export const guardarGrupo = onCall(OPCIONES_LLAMABLE, async (peticion) => {
-  const solicitante = await exigir(peticion, 'ADMINISTRAR_GRUPOS');
+  const solicitante = await exigir(peticion, 'ADMINISTRAR_GRUPOS', { porFacultad: true });
   const { grupoId, nombre, descripcion, miembros, facultadId } = peticion.data as {
     grupoId?: string;
     nombre?: string;
@@ -519,11 +698,15 @@ export const guardarGrupo = onCall(OPCIONES_LLAMABLE, async (peticion) => {
         throw new HttpsError('not-found', 'Ese grupo no existe.');
       }
       facultadPrevia = (previo.get('facultadId') as string | null | undefined) ?? null;
+      if (!esSoloSuyo(solicitante.soloFacultades, facultadPrevia === null ? [] : [facultadPrevia])) {
+        throw new HttpsError('not-found', 'Ese grupo no existe.');
+      }
     }
 
     // 2.0.7: la facultad tiene que ofrecerse en la sede, y cada miembro tiene
     // que ser de la sede (y de esa facultad, si el grupo tiene una).
     const facultadDelGrupo = facultadId === undefined ? facultadPrevia : facultadId;
+    exigirSoloSuyo(solicitante.soloFacultades, facultadDelGrupo === null ? [] : [facultadDelGrupo], 'El grupo');
     if (facultadDelGrupo !== null) {
       const ofrecidas = await leerFacultades(solicitante.sedeId);
       if (!ofrecidas.some((f) => f.id === facultadDelGrupo && f.activa)) {
@@ -553,6 +736,7 @@ export const guardarGrupo = onCall(OPCIONES_LLAMABLE, async (peticion) => {
       {
         sedeId: solicitante.sedeId,
         ...(facultadId === undefined ? {} : { facultadId: facultadId ?? null }),
+        ambitos: facultadDelGrupo === null ? [] : [ambito(solicitante.sedeId, facultadDelGrupo)],
         nombre: grupo.nombre,
         descripcion: grupo.descripcion,
         miembros: grupo.miembros,
@@ -597,7 +781,7 @@ export const guardarGrupo = onCall(OPCIONES_LLAMABLE, async (peticion) => {
  * destinatarios elegibles y conserva el rastro (RN-03 aplicado a grupos).
  */
 export const cambiarEstadoGrupo = onCall(OPCIONES_LLAMABLE, async (peticion) => {
-  const solicitante = await exigir(peticion, 'ADMINISTRAR_GRUPOS');
+  const solicitante = await exigir(peticion, 'ADMINISTRAR_GRUPOS', { porFacultad: true });
   const { grupoId, activo } = peticion.data as {
     grupoId?: string;
     activo?: boolean;
@@ -611,7 +795,12 @@ export const cambiarEstadoGrupo = onCall(OPCIONES_LLAMABLE, async (peticion) => 
     const ref = db.collection(RUTAS.grupos).doc(grupoId);
     const instantanea = await ref.get();
 
-    if (!instantanea.exists || sedeDelDocumento(instantanea.data()) !== solicitante.sedeId) {
+    const facultad = instantanea.get('facultadId') as string | null | undefined;
+    if (
+      !instantanea.exists ||
+      sedeDelDocumento(instantanea.data()) !== solicitante.sedeId ||
+      !esSoloSuyo(solicitante.soloFacultades, facultad ? [facultad] : [])
+    ) {
       throw new HttpsError('not-found', 'Ese grupo no existe.');
     }
 
@@ -655,7 +844,7 @@ export const cambiarEstadoGrupo = onCall(OPCIONES_LLAMABLE, async (peticion) => 
  * para hacerse un directorio.
  */
 export const destinatariosElegibles = onCall(OPCIONES_LLAMABLE, async (peticion) => {
-  const solicitante = await exigir(peticion, 'ADMINISTRAR_GRUPOS');
+  const solicitante = await exigir(peticion, 'ADMINISTRAR_GRUPOS', { porFacultad: true });
 
   const instantanea = await db.collection(RUTAS.usuarios).get();
 
@@ -666,7 +855,11 @@ export const destinatariosElegibles = onCall(OPCIONES_LLAMABLE, async (peticion)
       }
       // Solo la gente de la sede, con el rol que tiene en ella (2.0).
       const rolAqui = rolDelPerfilEnSede(d.data(), solicitante.sedeId);
-      return rolAqui !== null && recibeAvisos(rolAqui, d.get('recibeAvisos') as boolean | undefined);
+      return (
+        rolAqui !== null &&
+        recibeAvisos(rolAqui, d.get('recibeAvisos') as boolean | undefined) &&
+        esDeSuGente(solicitante.soloFacultades, { rol: rolAqui, membresias: d.get('membresias') as unknown }, solicitante.sedeId)
+      );
     })
     .map((d) => ({
       uid: d.id,

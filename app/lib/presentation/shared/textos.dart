@@ -662,8 +662,16 @@ abstract final class Textos {
     required int yaEntraron,
     required int rechazadas,
     int deOtraSede = 0,
+    int agregadas = 0,
   }) {
     final List<String> partes = <String>[];
+    if (agregadas > 0) {
+      partes.add(
+        agregadas == 1
+            ? '1 agregada a la facultad'
+            : '$agregadas agregadas a la facultad',
+      );
+    }
     if (creadas > 0) {
       partes.add(creadas == 1 ? '1 invitación nueva' : '$creadas invitaciones nuevas');
     }
@@ -680,7 +688,7 @@ abstract final class Textos {
     if (deOtraSede > 0) {
       partes.add(
         '$deOtraSede sin tocar porque ${deOtraSede == 1 ? 'tiene' : 'tienen'} '
-        'invitación de otra sede',
+        'invitación de otra sede o facultad',
       );
     }
     if (rechazadas > 0) {
@@ -693,9 +701,27 @@ abstract final class Textos {
   }
 
   static const String explicacionDeOtraSede =
-      'Estos correos tienen una invitación pendiente de otra sede, así que no '
-      'se tocó. Cuando la persona entre, un superadministrador puede agregarla '
-      'también a esta sede.';
+      'Estos correos tienen una invitación pendiente de otra sede o facultad, '
+      'así que no se tocó. Cuando la persona entre, se la puede agregar: a otra '
+      'sede, un superadministrador; a otra facultad, invitándola de nuevo.';
+
+  // ── Coordinar una facultad (RF-FAC-06, 2.0.17) ───────────────────────────
+  static const String destinatariosMiFacultad = 'Toda mi facultad';
+  static const String coordinaTitulo = 'Coordina una facultad';
+  static const String coordinaNinguna = 'Ninguna';
+  static const String coordinaExplicacion =
+      'Verá el panel solo con esa facultad: su gente, sus grupos, sus avisos y '
+      'su bitácora. Puede dar clases en otra. No cambia roles ni cuentas.';
+  static const String coordinaGuardada =
+      'Guardado. Lo verá la próxima vez que abra SIAN.';
+  static String coordinaDe(String nombre) => 'Facultades que coordina $nombre';
+  static String cambiarCoordinacionDe(String nombre) =>
+      'Cambiar qué facultades coordina $nombre';
+  static String coordinadorDe(Iterable<String> facultades) =>
+      'Coordina ${facultades.join(', ')}';
+  static const String invitarAMiFacultad =
+      'Entra como catedrático de su facultad. Si ya está en la sede, se la '
+      'agrega a la facultad.';
   static const String tituloSinTocar = 'Correos que no se tocaron';
 
   /// Lo que vale para la cuenta entera, no para una sede (2.0.15).

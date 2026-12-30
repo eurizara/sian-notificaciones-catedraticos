@@ -42,6 +42,8 @@ export const TIPOS_EVENTO = [
   'CATALOGO_MODIFICADO',
   // 2.0 (RF-FAC-01): a qué facultades de una sede pertenece una persona.
   'USUARIO_FACULTADES_CAMBIADAS',
+  // Coordinar una facultad (RF-FAC-06).
+  'USUARIO_COORDINACION_CAMBIADA',
   // 2.0.1 (RF-SED-02, RF-SED-06): asignar o quitar una sede, y la
   // administración general.
   'USUARIO_SEDES_CAMBIADAS',
@@ -91,7 +93,8 @@ export const ACTOR_SISTEMA = 'SISTEMA';
 export interface Actor {
   readonly uid: string;
   readonly correo: string;
-  readonly rol: Rol | typeof ACTOR_SISTEMA;
+  /** `COORDINADOR_FACULTAD`: actuó coordinando una facultad (RF-FAC-06). */
+  readonly rol: Rol | typeof ACTOR_SISTEMA | 'COORDINADOR_FACULTAD';
 }
 
 export interface AsientoBitacora {
@@ -110,6 +113,11 @@ export interface AsientoBitacora {
    * sede —un inicio de sesión— y en lo anterior a la 2.0, que es de la inicial.
    */
   readonly sedeId?: string;
+  /**
+   * De qué facultades es, como `sede/facultad` (RF-FAC-06): lo que ve quien
+   * las coordina. Si no se dice, `escribirAsiento` lo saca de la entidad.
+   */
+  readonly ambitos?: readonly string[];
 }
 
 export interface EntradaAsiento {
@@ -122,6 +130,11 @@ export interface EntradaAsiento {
   readonly origen?: OrigenEvento;
   readonly ocurridoEn?: Date;
   readonly sedeId?: string;
+  /**
+   * De qué facultades es, como `sede/facultad` (RF-FAC-06): lo que ve quien
+   * las coordina. Si no se dice, `escribirAsiento` lo saca de la entidad.
+   */
+  readonly ambitos?: readonly string[];
 }
 
 /**
@@ -168,6 +181,7 @@ export function crearAsiento(entrada: EntradaAsiento): AsientoBitacora {
     ocurridoEn: entrada.ocurridoEn ?? new Date(),
     origen: entrada.origen ?? 'PANEL_WEB',
     ...(entrada.sedeId === undefined ? {} : { sedeId: entrada.sedeId }),
+    ...(entrada.ambitos === undefined ? {} : { ambitos: [...entrada.ambitos] }),
   });
 }
 

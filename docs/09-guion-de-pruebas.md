@@ -920,3 +920,8 @@ Con una cuenta de superadministrador y otra de coordinación en una sola sede.
 | F-20 (2.0.15) | Con la cuenta del caso F-18, en Villa Nueva: usar una plantilla, adjuntar una imagen, enviar y abrir el detalle en Entregas | Funciona todo; antes se negaba por ser catedrática en su sede principal |
 | F-21 (2.0.15) | Con una coordinación que no sea superadministradora, abrir en Usuarios a alguien que también está en otra sede | «Cuenta activa» y «Recibe avisos» bloqueadas, con «También está en otra sede: lo cambia un superadministrador» |
 | F-22 (2.0.16) | En Villa Nueva, guardar una plantilla; cambiar a Boca del Monte y abrir «Usar plantilla» | La de Villa Nueva no aparece en Boca del Monte, ni al revés; las que trae SIAN, en las dos |
+| F-23 (2.0.17) | Coordinación de la sede: Usuarios → un catedrático de Sistemas → «Coordina una facultad» → Psicología. Entrar con esa cuenta | Ve el panel (no solo la bandeja), con «Coordina Psicología» en la cuenta; sin Catálogos |
+| F-24 (2.0.17) | Con esa cuenta, Mensajes | No está «Todos»: «Toda mi facultad», con Psicología elegida. El conteo es el de la gente de Psicología de esa sede |
+| F-25 (2.0.17) | Con esa cuenta, Usuarios: invitar un correo nuevo y otro de alguien que ya está en la sede; abrir una ficha | El nuevo queda invitado a Psicología; el otro, agregado. En la ficha solo están las facultades, sin rol ni cuenta |
+| F-26 (2.0.17) | Con esa cuenta, Grupos, Entregas, Alcance y Bitácora | Solo lo de Psicología. Ninguna pantalla muestra un error de permisos |
+| F-27 (2.0.17) | La coordinación de la sede le quita la coordinación | A la siguiente acción se le niega; al volver a abrir SIAN, ve su bandeja |
