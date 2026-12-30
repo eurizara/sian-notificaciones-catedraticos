@@ -303,6 +303,24 @@ class RepositorioAdminFalso extends RepositorioAdministracion {
     required List<String> facultades,
   }) async => coordinaciones.add('$uid ${facultades.join(',')}');
 
+  /// Invitaciones pedidas, como «correo rol facultades».
+  final List<String> invitadas = <String>[];
+
+  @override
+  Future<ResultadoCarga> crearInvitacion({
+    required String correo,
+    required String rol,
+    String nombre = '',
+    List<String> facultades = const <String>[],
+  }) async {
+    invitadas.add('$correo $rol ${facultades.join(',')}');
+    return ResultadoCarga(
+      creadas: 0,
+      rechazadas: const <({int numero, String error})>[],
+      agregadas: <String>[correo],
+    );
+  }
+
   @override
   Stream<List<InvitacionVista>> observarInvitaciones({String? sede, List<String>? ambitos}) =>
       Stream<List<InvitacionVista>>.value(invitaciones);

@@ -248,6 +248,26 @@ void main() {
   });
 
   testWidgets(
+    'invita a su facultad, sin elegir rol, y dice si solo la agregó',
+    (WidgetTester tester) async {
+      await montar(tester, const SeccionUsuarios());
+      await tester.tap(find.byType(FloatingActionButton));
+      await tester.pumpAndSettle();
+      expect(find.text(Textos.invitarAMiFacultad), findsOneWidget);
+      expect(find.text(Textos.etiquetaRol), findsNothing);
+      expect(find.widgetWithText(FilterChip, 'Sistemas'), findsNothing);
+      await tester.enterText(
+        find.widgetWithText(TextField, Textos.etiquetaCorreo),
+        'beto@umg.edu.gt',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, Textos.botonInvitar));
+      await tester.pumpAndSettle();
+      expect(admin.invitadas, <String>['beto@umg.edu.gt CATEDRATICO psi']);
+      expect(find.text('1 agregada a la facultad.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'la coordinación de la sede nombra a quien coordina una facultad',
     (WidgetTester tester) async {
       await montar(
