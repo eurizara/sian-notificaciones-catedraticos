@@ -441,11 +441,11 @@ de usuarios, que sí mueve las dos (RF-USR-02).
 
 ### 2.10b `plantillas/{plantillaId}` (RF-MSG-14, desde 1.6.13)
 
-Textos de avisos frecuentes, compartidos entre quienes emiten. **No son avisos**: no llegan a
+Textos de avisos frecuentes, compartidos entre quienes emiten en la misma sede (2.0.16). **No son avisos**: no llegan a
 nadie hasta que alguien los carga en el formulario, los revisa y los envía, y el envío pasa por
 la validación de siempre en el servidor. Por eso los escribe el cliente directamente, con las
 reglas poniendo los mismos límites que a un aviso. Leen, crean, editan y borran el
-coordinador y la administradora activos (`esEmisor()`); nadie más.
+coordinador y la administradora activos **de esa sede** (`emiteEn`); nadie más.
 
 | Campo | Tipo | Descripción |
 |-------|------|-------------|
@@ -455,6 +455,7 @@ coordinador y la administradora activos (`esEmisor()`); nadie más.
 | `urgente` | bool | Solo se ofrece a quien puede emitir urgentes |
 | `requiereConfirmacion` | bool | |
 | `creadaPor` | string | uid; al crear, solo el propio. No se cambia al editar |
+| `sedeId` | string | De qué sede es (2.0.16). No se cambia |
 | `actualizadaEn` | timestamp | Hora del servidor (`request.time`) |
 
 Las **predefinidas** (recordatorio de actualizar, de responder, simulacro, suspensión, reunión,

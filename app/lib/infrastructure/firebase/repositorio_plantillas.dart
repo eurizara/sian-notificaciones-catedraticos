@@ -41,11 +41,11 @@ class Plantilla {
 }
 
 abstract interface class RepositorioPlantillas {
-  /// Las propias, en orden alfabético.
-  Stream<List<Plantilla>> observar();
+  /// Las guardadas en [sede], en orden alfabético (2.0.16: cada sede, las suyas).
+  Stream<List<Plantilla>> observar(String sede);
 
   /// Crea si `id` es nulo; si no, reemplaza esa.
-  Future<void> guardar(Plantilla plantilla);
+  Future<void> guardar(Plantilla plantilla, {required String sede});
 
   Future<void> borrar(String id);
 }
@@ -68,8 +68,10 @@ class RepositorioPlantillasFirebase implements RepositorioPlantillas {
       _db.collection('plantillas');
 
   @override
-  Stream<List<Plantilla>> observar() =>
-      _coleccion.snapshots().map((QuerySnapshot<Map<String, dynamic>> q) {
+  Stream<List<Plantilla>> observar(String sede) =>
+      _coleccion.where('sedeId', isEqualTo: sede).snapshots().map((
+        QuerySnapshot<Map<String, dynamic>> q,
+      ) {
         final List<Plantilla> lista = <Plantilla>[
           for (final QueryDocumentSnapshot<Map<String, dynamic>> d in q.docs)
             Plantilla(
@@ -90,7 +92,7 @@ class RepositorioPlantillasFirebase implements RepositorioPlantillas {
       });
 
   @override
-  Future<void> guardar(Plantilla p) async {
+  Future<void> guardar(Plantilla p, {required String sede}) async {
     final DocumentReference<Map<String, dynamic>> ref = p.id == null
         ? _coleccion.doc()
         : _coleccion.doc(p.id);
@@ -105,6 +107,7 @@ class RepositorioPlantillasFirebase implements RepositorioPlantillas {
     if (p.id == null) {
       // La autoría la ponen las reglas a prueba: solo a nombre propio.
       datos['creadaPor'] = _auth.currentUser?.uid;
+      datos['sedeId'] = sede;
       await ref.set(datos);
     } else {
       await ref.update(datos);

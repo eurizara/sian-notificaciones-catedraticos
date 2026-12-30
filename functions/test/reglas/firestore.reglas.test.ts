@@ -111,6 +111,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'cola_despacho', 'c-1'), { mensajeId: 'm-1', estado: 'PENDIENTE' });
     await setDoc(doc(db, 'fallos_aparato', 'f-1'), { que: 'worker', veces: 1 });
     await setDoc(doc(db, 'plantillas', 'p-1'), {
+      sedeId: 'bdm',
       nombre: 'Simulacro',
       titulo: 'Simulacro de evacuación',
       cuerpo: 'Hoy a las 10:00.',
@@ -509,6 +510,7 @@ describe('Plantillas de avisos (RF-MSG-14)', () => {
     requiereConfirmacion: false,
     creadaPor,
     actualizadaEn: serverTimestamp(),
+    sedeId: 'bdm',
   });
 
   it('quien emite avisos las lee y las crea a su nombre', async () => {
@@ -518,7 +520,7 @@ describe('Plantillas de avisos (RF-MSG-14)', () => {
     ] as const) {
       const db = contexto(uid, rol);
       await assertSucceeds(getDoc(doc(db, 'plantillas', 'p-1')));
-      await assertSucceeds(getDocs(collection(db, 'plantillas')));
+      await assertSucceeds(getDocs(query(collection(db, 'plantillas'), where('sedeId', '==', 'bdm'))));
       await assertSucceeds(setDoc(doc(db, 'plantillas', `nueva-${uid}`), buena(uid)));
     }
   });
@@ -776,9 +778,23 @@ describe('2.0-f · las reglas exigen la sede (2.0.14)', () => {
     await assertSucceeds(getDocs(query(collection(db, 'bitacora'), where('sedeId', '==', VN))));
   });
 
-  it('2.0.15 · plantillas: las usa quien emite en alguna de sus sedes, aunque no sea la principal', async () => {
-    await assertSucceeds(getDocs(collection(mixto(), 'plantillas')));
-    const catedratico = contexto('uid-de-vn', 'CATEDRATICO', true, { sedes: { [VN]: 'CATEDRATICO' } });
-    await assertFails(getDocs(collection(catedratico, 'plantillas')));
+  it('2.0.16 · plantillas: cada sede, las suyas; y manda el rol en esa sede', async () => {
+    await entorno.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'plantillas', 'p-vn'), { nombre: 'De VN', titulo: 't', cuerpo: 'c', creadaPor: COORD_VN, sedeId: VN });
+      await setDoc(doc(ctx.firestore(), 'plantillas', 'p-bdm'), { nombre: 'De BDM', titulo: 't', cuerpo: 'c', creadaPor: 'x', sedeId: 'bdm' });
+    });
+    const nueva = (sedeId: string) => ({
+      nombre: 'n', titulo: 't', cuerpo: 'c', creadaPor: MIXTO, actualizadaEn: serverTimestamp(), sedeId,
+    });
+    const db = mixto(); // da clases en Boca del Monte y coordina Villa Nueva
+    await assertSucceeds(getDocs(query(collection(db, 'plantillas'), where('sedeId', '==', VN))));
+    await assertSucceeds(setDoc(doc(db, 'plantillas', 'nueva-vn'), nueva(VN)));
+    await assertFails(getDocs(query(collection(db, 'plantillas'), where('sedeId', '==', 'bdm'))));
+    await assertFails(getDocs(collection(db, 'plantillas')));
+    await assertFails(setDoc(doc(db, 'plantillas', 'nueva-bdm'), nueva('bdm')));
+    await assertFails(deleteDoc(doc(db, 'plantillas', 'p-bdm')));
+    // Ni se lleva una de su sede a otra.
+    await assertFails(updateDoc(doc(db, 'plantillas', 'p-vn'), { sedeId: 'bdm', actualizadaEn: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(db, 'plantillas', 'p-vn'), { cuerpo: 'otro', actualizadaEn: serverTimestamp() }));
   });
 });
